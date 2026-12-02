@@ -105,6 +105,10 @@
                         <tr>
                             <td class="list-card-title fw-medium">
                                 <x-document-link :document="$payment" :kind="false" />
+                                {{-- One of several taken at once — Section 9, 2026-12-02. --}}
+                                @if($payment->receipt_no)
+                                    <a href="{{ route('receipts.show', $payment->receipt_no) }}" class="badge text-bg-light text-decoration-none app-code ms-1">{{ $payment->receipt_no }}</a>
+                                @endif
                             </td>
                             <td data-label="{{ __('Date') }}"><span class="app-code">{{ $payment->paid_at->format(setting('date_format', 'Y-m-d')) }}</span></td>
                             <td class="small" data-label="{{ __('Against') }}">

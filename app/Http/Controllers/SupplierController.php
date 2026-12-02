@@ -4,6 +4,7 @@ namespace App\Http\Controllers;
 
 use App\Models\AccountTransaction;
 use App\Models\Supplier;
+use App\Services\ReceiptService;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
@@ -45,7 +46,7 @@ class SupplierController extends Controller
         return back()->with('success', __('Supplier saved'));
     }
 
-    public function show(Supplier $supplier, Request $request): View
+    public function show(Supplier $supplier, Request $request, ReceiptService $receipts): View
     {
         // Section 9: a balance statement, read from the ledger rather than the
         // cached balance column.
@@ -53,6 +54,13 @@ class SupplierController extends Controller
             // Section 2b — the currency this reader wants these figures in.
             'lens' => $request->user()->lens(),
             'supplier' => $supplier,
+            // Section 9, Soran 2026-12-02: what each document still owes,
+            // above the statement, and one payment over several of them.
+            'open' => $open = $receipts->open($supplier),
+            'notOnADocument' => $receipts->notOnADocument($supplier, $open),
+            'payUrl' => $request->user()->can('payments.create') && $open->where('takes', true)->isNotEmpty()
+                ? route('suppliers.receipts.create', $supplier)
+                : null,
             'transactions' => AccountTransaction::with('reference')
                 ->where('accountable_type', 'supplier')
                 ->where('accountable_id', $supplier->id)

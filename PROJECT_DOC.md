@@ -859,6 +859,7 @@ Every document has a human-readable number in one shared format: **`PREFIX-NNNNN
 | Sale (invoice) | `INV` | `INV-12521` |
 | Purchase | `PUR` | `PUR-54513` |
 | Payment | `PAY` | `PAY-32323` |
+| Receipt — several payments taken at once (Section 9, 2026-12-02) | `RCP` | `RCP-00012` |
 | Sale return | `SRT` | `SRT-00184` |
 | Purchase return | `PRT` | `PRT-00092` |
 | Expense | `EXP` | `EXP-00451` |
@@ -1626,8 +1627,8 @@ Rules:
 - [x] **Dashboard** — totals, low-stock alerts, today's sales and expenses
 - [x] **Products** — CRUD + opening stock (qty + cost), one category each, SKU (typed or auto `SS65`), barcode (typed or auto-generated)
 - [x] **Categories** — CRUD, sub-categories, **filter products by one or several selected categories at once**, and bulk-move selected products into a category
-- [x] **Suppliers** — CRUD + balance statement
-- [x] **Customers** — CRUD + balance statement
+- [x] **Suppliers** — CRUD + balance statement, what each purchase still owes, and one payment over several purchases (below)
+- [x] **Customers** — CRUD + balance statement, what each invoice still owes, and one payment over several invoices (below)
 - [x] **Users** — CRUD, admin only; **per-user permission checkboxes** (role sets defaults, admin adds/removes individually)
 - [x] **Purchase** — cart interface, one discount column, partial payment, **USD entry helper** (Section 6b)
 - [x] **Purchase History** — list/filter (including by status); badge for partly-returned and fully-returned; detail shows timeline (created → payments → returns)
@@ -1648,6 +1649,40 @@ Rules:
 - [x] **Guide** (everybody) — the reference, arranged by task rather than by menu; five headings, a reading time on each topic, a browser-side search over the whole text, and What's new. **No permission**: the reader most likely to need it holds the fewest. The one link out of a topic to a real screen is still checked per reader.
 - [x] **Help on the screen you are on** — a `?` in the topbar opening the help for that route and no other, and nothing where there is nothing to say. Also no permission of its own.
 - [x] **First-week checklist** (dashboard, admin) — five steps in the order the system needs them, read from the shop's own data, dismissible, gone once finished.
+
+### One payment over several invoices — Soran, 2026-12-02
+
+*"i have this customer with some transaction after 2 to 3 moth, when customer want pay 25000 to decrease on his acc i cant directly -25,000 to acc because this 34,000 not all on one invoice, and i want have this invoices are have remaining balance as another table like Statement"*
+
+His screenshot: Aso Kara owes 34,000, and it sits on three invoices: INV-00107 owes 5,000, INV-00150 19,000, INV-00159 10,000. Until now a payment settled **one** document (Section 4, `payable`), so 25,000 had to be worked out and typed invoice by invoice.
+
+**Decided with Soran, 2026-12-02** (asked; his answers): **oldest first**, the figures changeable before saving; **customers and suppliers** both; **one receipt** for the customer to take away.
+
+- **What is still owed — a table above the Statement.** On a customer's page, every invoice of theirs that still owes something, oldest first: date, invoice, total, paid, returned, still owed, and the total of the last column. On a supplier's page, the same for purchases. Each figure is the document's own `amountDue()`, the arithmetic the aged-debt report already uses; it is not summed again in SQL (see `AgedDebtService` for why).
+- **Not on an invoice.** When the balance and that total differ, the difference is shown as a line of its own rather than hidden, as on the aged-debt report: it means the ledger and the documents disagree, and that is worth seeing. Nothing writes an opening balance today, so in a healthy shop the line never appears. It cannot be paid from here, because there is no document to pay.
+- **Receive a payment** (a customer) / **Pay the supplier** (a supplier): one button on the page, shown to somebody who may record payments, when something is owed. The form takes the amount, the method, the date and a note. Below them are the open documents, oldest first, each with what it owes and a box for what this payment puts on it. Typing the amount fills the boxes oldest first, so 25,000 fills INV-00107 with 5,000, INV-00150 with 19,000 and INV-00159 with 1,000 (9,000 left on it). Any box can then be changed; the boxes must add up to the amount.
+- **Refused:**
+  - more than the documents owe together (a balance never goes below zero, Section 7);
+  - a box above what its document owes, or below zero;
+  - boxes that do not add up to the amount;
+  - a date in a closed period (Section 8).
+- **Saved as ordinary payments.** One payment per document that gets something: the usual `PAY-` payment against that invoice or purchase, `in` for a customer and `out` to a supplier. Each is posted to the ledger exactly as a payment made from the document's own page. Nothing new enters the books, and every report, the payments list and the document's own page read them as they always have.
+- **The receipt is a number, not a table.** All of them carry one **`RCP-NNNNN`**, `payments.receipt_no`, taken from the shared counter (Section 7b). The receipt is those payments, read live: its total is their sum, so correcting or deleting one of them on its own page changes the receipt with it. Nothing about it is stored twice.
+- **The receipt page and its paper.** Received from (a customer) or paid to (a supplier), the date, the method, each document and what went on it, the total, and what they still owe now. It prints through the same layout as the invoices.
+- **Deleting a receipt** deletes every one of its payments, each with the same reversal as deleting a payment on its own (Section 8): the whole receipt or nothing, in one transaction. There is no *edit receipt*: a wrong one is deleted and recorded again. One line can still be corrected on its own payment page.
+- ⚠️ **A dollar purchase is left out of the split.** It is owed in dollars and paid at the day's rate (Section 6), so it is paid on its own page. The table shows its dollars, with no box.
+- ⚠️ **The documents are locked while the split is checked and saved**, so two people taking money for the same invoice at once cannot both put it there.
+
+**Built 2026-12-02**:
+- Migration `000065` adds `payments.receipt_no`. `ReceiptService` holds the rules: the open documents, the oldest-first split, recording under the lock, and deleting.
+- `ReceiptController` turns the form into dinars. The boxes are checked against the amount *in the currency they were typed in*. A box holding all of a document's debt in dollars settles it exactly: $3.79 is 5,000, while converting $3.79 back gives 5,003.
+- Pages: `partials/still-owed` on both party pages; `receipts/create`, whose script fills the boxes by the same rule as `split()`; `receipts/show`; and `print/receipt`, with the amount in words. The payments list and each payment's page link to their receipt.
+- Undoing a payment moved from `PaymentController` into `PaymentService::remove()`, so a payment deleted on its own and a receipt deleted whole are reversed by the same code.
+- `ReceiptTest`, 17 tests. Eleven guards were sabotaged and all were caught. The first run caught only ten: the dollar-purchase test was refused by *more than is owed* before its own check was reached. So the test now leaves dinars owing, and every refusal test checks its own message.
+- `DocumentReferenceTest` counted a purchase number across the whole supplier page; it now counts inside the statement, which is what it meant.
+- Driven in Chromium on Aso Kara's figures, through the touch keypad and the press-and-hold Save. 25,000 paid INV-00002 5,000, INV-00003 19,000 and INV-00004 1,000, leaving 9,000, and each statement line names RCP-00001. A supplier paid 15,000 over two purchases. Deleting the receipt put all 34,000 back. Checked in English and in Sorani, right to left.
+- Not run on MariaDB here, since this adds no raw SQL; CI runs the suite on MariaDB for the pull request. Suite: 1,753 tests, 3 skipped as before.
+- ⚠️ **Found, not changed:** a single payment from a document's own page does not check the closed period on its date, though Section 8 says nothing dated before it can be created. A receipt does check.
 
 ### Several of the same second-hand thing — Soran, 2026-10-20
 
