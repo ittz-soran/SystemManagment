@@ -39,6 +39,8 @@
         </div>
     </div>
 
+    @include('partials.still-owed', ['customer' => false])
+
     <div class="card">
         <div class="card-header">{{ __('Statement') }}</div>
         @if($transactions->isEmpty())

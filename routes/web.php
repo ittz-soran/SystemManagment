@@ -27,6 +27,7 @@ use App\Http\Controllers\ProductController;
 use App\Http\Controllers\ProfileController;
 use App\Http\Controllers\PurchaseController;
 use App\Http\Controllers\PurchaseReturnController;
+use App\Http\Controllers\ReceiptController;
 use App\Http\Controllers\RemembranceController;
 use App\Http\Controllers\ReportController;
 use App\Http\Controllers\SaleController;
@@ -269,6 +270,26 @@ Route::middleware(['auth'])->group(function () {
         ->middleware('permission:customers.edit')->name('customers.update');
     Route::delete('customers/{customer}', [CustomerController::class, 'destroy'])
         ->middleware('permission:customers.delete')->name('customers.destroy');
+
+    /*
+     * Section 9, Soran 2026-12-02: one payment over several invoices or
+     * purchases — ordinary payments, all under one RCP- number. Recording one
+     * is recording payments, so it asks what recording a payment asks.
+     */
+    Route::get('customers/{customer}/receipts/create', [ReceiptController::class, 'createForCustomer'])
+        ->middleware('permission:payments.create')->name('customers.receipts.create');
+    Route::post('customers/{customer}/receipts', [ReceiptController::class, 'storeForCustomer'])
+        ->middleware('permission:payments.create')->name('customers.receipts.store');
+    Route::get('suppliers/{supplier}/receipts/create', [ReceiptController::class, 'createForSupplier'])
+        ->middleware('permission:payments.create')->name('suppliers.receipts.create');
+    Route::post('suppliers/{supplier}/receipts', [ReceiptController::class, 'storeForSupplier'])
+        ->middleware('permission:payments.create')->name('suppliers.receipts.store');
+    Route::get('receipts/{receipt}', [ReceiptController::class, 'show'])
+        ->where('receipt', 'RCP-[0-9]+')
+        ->middleware('permission:payments.view')->name('receipts.show');
+    Route::delete('receipts/{receipt}', [ReceiptController::class, 'destroy'])
+        ->where('receipt', 'RCP-[0-9]+')
+        ->middleware('permission:payments.delete')->name('receipts.destroy');
 
     /*
      * Section 9: Users — CRUD, admin only.
@@ -762,6 +783,9 @@ Route::middleware(['auth'])->group(function () {
         ->middleware('permission:purchase_returns.view')->name('purchase-returns.print');
     Route::get('swaps/{swap}/print', [PrintController::class, 'swap'])
         ->middleware('permission:swaps.view')->name('swaps.print');
+    Route::get('receipts/{receipt}/print', [ReceiptController::class, 'print'])
+        ->where('receipt', 'RCP-[0-9]+')
+        ->middleware('permission:payments.view')->name('receipts.print');
 });
 
 require __DIR__.'/auth.php';

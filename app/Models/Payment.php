@@ -17,7 +17,7 @@ use Illuminate\Database\Eloquent\SoftDeletes;
  * supplier. Reports read the direction so cash in and cash out stay legible.
  */
 #[Fillable([
-    'document_no', 'payable_type', 'payable_id', 'amount', 'direction',
+    'document_no', 'receipt_no', 'payable_type', 'payable_id', 'amount', 'direction',
     'foreign_amount', 'exchange_rate', 'rate_difference',
     'payment_method', 'paid_at', 'user_id', 'notes',
 ])]

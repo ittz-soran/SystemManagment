@@ -215,9 +215,14 @@ class DocumentReferenceTest extends TestCase
         $html = $this->actingAs($this->admin)
             ->get(route('suppliers.show', $this->supplier))->assertOk()->getContent();
 
+        // The statement alone: since 2026-12-02 the page also lists the
+        // purchase under what is still owed, which is a different table.
+        $statement = substr($html, (int) strpos($html, '>'.__('Statement').'</div>'));
+        $this->assertNotSame($html, $statement, 'no statement on the page');
+
         $this->assertSame(
             1,
-            substr_count($html, $purchase->document_no),
+            substr_count($statement, $purchase->document_no),
             'The purchase row should name PUR-00001 once, not as both a link and a note',
         );
     }

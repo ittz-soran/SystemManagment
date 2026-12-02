@@ -22,6 +22,9 @@ class DocumentNumberService
 
     public const PREFIX_PAYMENT = 'PAY';
 
+    /** Several payments taken at once, over several documents — Soran, 2026-12-02. */
+    public const PREFIX_RECEIPT = 'RCP';
+
     public const PREFIX_SALE_RETURN = 'SRT';
 
     public const PREFIX_PURCHASE_RETURN = 'PRT';
@@ -59,6 +62,7 @@ class DocumentNumberService
         self::PREFIX_SALE,
         self::PREFIX_PURCHASE,
         self::PREFIX_PAYMENT,
+        self::PREFIX_RECEIPT,
         self::PREFIX_SALE_RETURN,
         self::PREFIX_PURCHASE_RETURN,
         self::PREFIX_EXPENSE,

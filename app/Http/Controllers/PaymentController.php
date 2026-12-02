@@ -161,7 +161,7 @@ class PaymentController extends Controller
                     notes: $data['notes'] ?? null,
                 );
 
-                $account = $this->settlingAccount($payable, $data['direction']);
+                $account = $this->payments->settlingAccount($payable, $data['direction']);
 
                 if ($account) {
                     $this->ledger->post(
@@ -192,7 +192,7 @@ class PaymentController extends Controller
             'payment' => $payment,
             'payable' => $payable,
             'party' => $this->party($payable),
-            'owed' => $this->inDollars($payment) ? $this->owedInDollars($payable, $payment) : null,
+            'owed' => $this->payments->inDollars($payment) ? $this->owedInDollars($payable, $payment) : null,
             'backUrl' => $payable ? $this->documentUrl($payable) : route('payments.index'),
         ]);
     }
@@ -212,7 +212,7 @@ class PaymentController extends Controller
      */
     public function update(Request $request, Payment $payment): RedirectResponse
     {
-        if ($this->inDollars($payment)) {
+        if ($this->payments->inDollars($payment)) {
             return $this->updateInDollars($request, $payment);
         }
 
@@ -250,7 +250,7 @@ class PaymentController extends Controller
 
         DB::transaction(function () use ($payment, $payable, $data, $paidAt, $request) {
             // Off, exactly as a delete would take it off.
-            $was = $this->settlingAccount($payable, $payment->direction);
+            $was = $this->payments->settlingAccount($payable, $payment->direction);
 
             if ($was) {
                 $this->ledger->post(
@@ -272,7 +272,7 @@ class PaymentController extends Controller
             ])->save();
 
             // And on again, as recording it would put it on.
-            $now = $this->settlingAccount($payable, $payment->direction);
+            $now = $this->payments->settlingAccount($payable, $payment->direction);
 
             if ($now) {
                 $this->ledger->post(
@@ -327,7 +327,7 @@ class PaymentController extends Controller
                     rateDifference: $split['difference'],
                 );
 
-                $this->bringTheLedgerTo($locked, $request->user(), $locked->document_no);
+                $this->payments->bringTheLedgerTo($locked, $request->user(), $locked->document_no);
             });
         } catch (RuntimeException $e) {
             return back()->withInput()->with('error', problem($e));
@@ -373,7 +373,7 @@ class PaymentController extends Controller
                     'notes' => $data['notes'] ?? null,
                 ])->save();
 
-                $this->bringTheLedgerTo($locked, $request->user(), $payment->document_no);
+                $this->payments->bringTheLedgerTo($locked, $request->user(), $payment->document_no);
             });
         } catch (RuntimeException $e) {
             return back()->withInput()->with('error', problem($e));
@@ -382,39 +382,6 @@ class PaymentController extends Controller
         return redirect()
             ->route('payments.show', $payment)
             ->with('success', __('Payment saved'));
-    }
-
-    /**
-     * Bring the supplier's account to what this dollar purchase still owes.
-     *
-     * ⚠️ **Not "post minus what the payment settled".** A supplier's balance
-     * stops at zero, so a payment that went past it only ever applied part of
-     * itself: PUR-00059's 24,000, paid before this, applied 23,360 against a
-     * supplier owed nothing else. Putting back the payment's own figure would
-     * invent 640 owed. So the purchase's postings are summed as the ledger
-     * applied them and moved to what is owed now — the purchase less what its
-     * payments settled — the way an edited purchase is re-posted. An old
-     * payment corrected here comes out right whichever way it went in.
-     */
-    private function bringTheLedgerTo(Purchase $purchase, User $user, string $notes): void
-    {
-        $supplier = $purchase->supplier()->firstOrFail();
-
-        $applied = (int) AccountTransaction::query()
-            ->where('accountable_type', 'supplier')
-            ->where('accountable_id', $supplier->id)
-            ->where('reference_type', 'purchase')
-            ->where('reference_id', $purchase->id)
-            ->sum('amount');
-
-        $this->ledger->post(
-            account: $supplier,
-            type: AccountTransaction::TYPE_PAYMENT,
-            amount: ($purchase->grand_total - $purchase->amountPaid()) - $applied,
-            reference: $purchase,
-            user: $user,
-            notes: $notes,
-        );
     }
 
     /** @return array{amount: int, settled: int, difference: int} */
@@ -440,14 +407,6 @@ class PaymentController extends Controller
             'paid_at' => ['required', 'date'],
             'notes' => ['nullable', 'string', 'max:255'],
         ];
-    }
-
-    /** Money out on a purchase owed in dollars — the payments the dollar box edits. */
-    private function inDollars(Payment $payment): bool
-    {
-        return $payment->payable instanceof Purchase
-            && $payment->payable->owedIn() !== null
-            && $payment->direction === Payment::DIRECTION_OUT;
     }
 
     /**
@@ -476,29 +435,6 @@ class PaymentController extends Controller
         ];
     }
 
-    /**
-     * The account a payment moves, or null when it moves none.
-     *
-     * The ledger only follows the two cases that settle a debt: a customer
-     * paying their invoice, or the shop paying a supplier. A refund's effect was
-     * already recorded by the return that caused it, and money going the other
-     * way on a document — change handed back when a cart is edited down — is
-     * the till moving, not the debt.
-     *
-     * Both recording and deleting a payment read this one method, so a deletion
-     * reverses exactly what the recording posted and never a penny else.
-     */
-    private function settlingAccount(?Model $payable, string $direction): ?Model
-    {
-        return match (true) {
-            $payable instanceof Sale && $direction === Payment::DIRECTION_IN
-                => $payable->customer()->firstOrFail(),
-            $payable instanceof Purchase && $direction === Payment::DIRECTION_OUT
-                => $payable->supplier()->firstOrFail(),
-            default => null,
-        };
-    }
-
     /** The customer or supplier the document belongs to, or null. */
     private function party(?Model $payable): ?Model
     {
@@ -522,37 +458,9 @@ class PaymentController extends Controller
 
         $payable = $payment->payable;
 
-        if ($this->inDollars($payment)) {
-            DB::transaction(function () use ($payment, $payable, $request) {
-                $locked = Purchase::whereKey($payable->id)->lockForUpdate()->firstOrFail();
-                $payment->delete();
-                $this->bringTheLedgerTo($locked, $request->user(),
-                    __('Reversal of :document', ['document' => $payment->document_no]));
-            });
-
-            return redirect()
-                ->to(after_delete(route('payments.show', $payment), $this->documentUrl($payable)))
-                ->with('success', __('Payment deleted'));
-        }
-
-        DB::transaction(function () use ($payment, $payable, $request) {
-            $account = $this->settlingAccount($payable, $payment->direction);
-
-            if ($account) {
-                $this->ledger->post(
-                    account: $account,
-                    type: AccountTransaction::TYPE_PAYMENT,
-                    // The opposite of what recording it posted: what it
-                    // settled, which on a dollar purchase is not what left.
-                    amount: $payment->settled(),
-                    reference: $payable,
-                    user: $request->user(),
-                    notes: __('Reversal of :document', ['document' => $payment->document_no]),
-                );
-            }
-
-            $payment->delete();
-        });
+        // The reversal is PaymentService::remove(), shared with a receipt
+        // deleted whole (Section 9, 2026-12-02): one way to undo a payment.
+        DB::transaction(fn () => $this->payments->remove($payment, $request->user()));
 
         // The payment's own page has just stopped existing. The document it
         // was against is the natural place to land, and the reader's own

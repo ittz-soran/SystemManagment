@@ -69,6 +69,14 @@
                                              :id="$payment->payable_id" />
                         </dd>
 
+                        {{-- One of several taken at once — Section 9, 2026-12-02. --}}
+                        @if($payment->receipt_no)
+                            <dt class="col-sm-4 text-secondary fw-normal">{{ __('Receipt') }}</dt>
+                            <dd class="col-sm-8">
+                                <a href="{{ route('receipts.show', $payment->receipt_no) }}" class="app-code" dir="ltr">{{ $payment->receipt_no }}</a>
+                            </dd>
+                        @endif
+
                         @if($party)
                             <dt class="col-sm-4 text-secondary fw-normal">
                                 {{ $party instanceof App\Models\Customer ? __('Customer') : __('Supplier') }}

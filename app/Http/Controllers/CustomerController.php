@@ -4,6 +4,7 @@ namespace App\Http\Controllers;
 
 use App\Models\AccountTransaction;
 use App\Models\Customer;
+use App\Services\ReceiptService;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
@@ -50,12 +51,19 @@ class CustomerController extends Controller
         return back()->with('success', __('Customer saved'));
     }
 
-    public function show(Customer $customer, Request $request): View
+    public function show(Customer $customer, Request $request, ReceiptService $receipts): View
     {
         return view('customers.show', [
             // Section 2b — the currency this reader wants these figures in.
             'lens' => $request->user()->lens(),
             'customer' => $customer,
+            // Section 9, Soran 2026-12-02: what each document still owes,
+            // above the statement, and one payment over several of them.
+            'open' => $open = $receipts->open($customer),
+            'notOnADocument' => $receipts->notOnADocument($customer, $open),
+            'payUrl' => $request->user()->can('payments.create') && $open->where('takes', true)->isNotEmpty()
+                ? route('customers.receipts.create', $customer)
+                : null,
             'transactions' => AccountTransaction::with('reference')
                 ->where('accountable_type', 'customer')
                 ->where('accountable_id', $customer->id)
