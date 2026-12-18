@@ -8,7 +8,9 @@ use App\Models\Purchase;
 use App\Models\PurchaseReturn;
 use App\Models\Sale;
 use App\Models\SaleReturn;
+use App\Models\Supplier;
 use App\Models\User;
+use App\Support\SupplierCredit;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\DB;
@@ -85,6 +87,22 @@ class PaymentService
 
         $payable = $payment->payable;
 
+        // Section 7, *Money the supplier keeps*: a payment on account moved the
+        // supplier's balance by itself, so it is undone by itself — and not if
+        // the credit it made has already paid for a purchase.
+        if ($payable instanceof Supplier) {
+            $supplier = Supplier::whereKey($payable->id)->lockForUpdate()->firstOrFail();
+            $before = SupplierCredit::held($supplier);
+
+            $this->ledger->reverseDocument($supplier, $payment, $user,
+                __('Reversal of :document', ['document' => $payment->document_no]));
+            $payment->delete();
+
+            SupplierCredit::refuseIfOverdrawn($supplier, $before);
+
+            return;
+        }
+
         if ($this->inDollars($payment)) {
             $locked = Purchase::whereKey($payable->id)->lockForUpdate()->firstOrFail();
             $payment->delete();
@@ -94,7 +112,7 @@ class PaymentService
             return;
         }
 
-        $account = $this->settlingAccount($payable, $payment->direction);
+        $account = $this->settlingAccount($payable, $payment->direction, $payment->payment_method);
 
         if ($account) {
             $this->ledger->post(
@@ -123,9 +141,17 @@ class PaymentService
      *
      * Both recording and deleting a payment read this one method, so a deletion
      * reverses exactly what the recording posted and never a penny else.
+     *
+     * A purchase paid out of credit the supplier holds moves none either —
+     * Section 7, *Money the supplier keeps*: the balance counted that money
+     * when it left the till, as a payment on account or a return they kept.
      */
-    public function settlingAccount(?Model $payable, string $direction): ?Model
+    public function settlingAccount(?Model $payable, string $direction, ?string $method = null): ?Model
     {
+        if ($method === Payment::METHOD_CREDIT) {
+            return null;
+        }
+
         return match (true) {
             $payable instanceof Sale && $direction === Payment::DIRECTION_IN => $payable->customer()->firstOrFail(),
             $payable instanceof Purchase && $direction === Payment::DIRECTION_OUT => $payable->supplier()->firstOrFail(),
@@ -174,9 +200,53 @@ class PaymentService
         );
     }
 
+    /**
+     * Money that belongs to no purchase — Section 7, *Money the supplier
+     * keeps*, Soran, 2026-12-18. Out is the part of a payment the supplier
+     * kept; in is money they hand back later. The balance moves by it, and the
+     * entry names this payment, so undoing it undoes exactly this.
+     */
+    public function recordOnAccount(
+        Supplier $supplier,
+        int $amount,
+        string $direction,
+        User $user,
+        string $method,
+        Carbon $paidAt,
+        ?string $notes = null,
+    ): Payment {
+        $payment = $this->record(
+            payable: $supplier,
+            amount: $amount,
+            direction: $direction,
+            user: $user,
+            method: $method,
+            paidAt: $paidAt,
+            notes: $notes,
+        );
+
+        $this->postOnAccount($payment, $supplier, $user);
+
+        return $payment;
+    }
+
+    /** What a payment on account does to the balance: out takes it down, in puts it back. */
+    public function postOnAccount(Payment $payment, Supplier $supplier, User $user): void
+    {
+        $this->ledger->post(
+            account: $supplier,
+            type: AccountTransaction::TYPE_PAYMENT,
+            amount: $payment->direction === Payment::DIRECTION_OUT ? -$payment->amount : $payment->amount,
+            reference: $payment,
+            user: $user,
+            notes: $payment->notes ?: __('On account'),
+        );
+    }
+
     private function payableType(Model $payable): string
     {
         return match ($payable::class) {
+            Supplier::class => 'supplier',
             Sale::class => 'sale',
             Purchase::class => 'purchase',
             SaleReturn::class => 'sale_return',

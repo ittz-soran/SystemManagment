@@ -70,6 +70,11 @@
                         <div class="form-text">{{ __('Always a positive number. The direction below says which way it moved.') }}</div>
                     </div>
 
+                    @if($payment->isOnAccount() || $payment->payment_method === App\Models\Payment::METHOD_CREDIT)
+                        {{-- Section 7: what the supplier kept, money back, and a
+                             purchase paid from credit each go one way only. --}}
+                        <input type="hidden" name="direction" value="{{ $payment->direction }}">
+                    @else
                     <div class="mb-3">
                         <label for="direction" class="form-label">{{ __('Direction') }}</label>
                         <select id="direction" name="direction" class="form-select">
@@ -82,13 +87,17 @@
                         </select>
                     </div>
                     @endif
+                    @endif
 
                     <div class="mb-3">
                         <label for="payment_method" class="form-label">{{ __('Method') }}</label>
                         <select id="payment_method" name="payment_method" class="form-select">
-                            @foreach(['cash' => __('Cash'), 'bank' => __('Bank'), 'transfer' => __('Transfer')] as $value => $label)
+                            {{-- A payment from credit stays one, and one in money
+                                 cannot become one (Section 7) — so each is only
+                                 offered what it can be. --}}
+                            @foreach($payment->payment_method === App\Models\Payment::METHOD_CREDIT ? [App\Models\Payment::METHOD_CREDIT] : App\Models\Payment::MONEY_METHODS as $value)
                                 <option value="{{ $value }}" @selected(old('payment_method', $payment->payment_method) === $value)>
-                                    {{ $label }}
+                                    {{ App\Models\Payment::methodName($value) }}
                                 </option>
                             @endforeach
                         </select>

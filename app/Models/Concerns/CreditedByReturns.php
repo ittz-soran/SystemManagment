@@ -84,9 +84,12 @@ trait CreditedByReturns
             $this->returns()->getRelated()->getQualifiedKeyName()
         );
 
+        // ⚠️ Not the part the supplier kept (Section 7, *Money the supplier
+        // keeps*): that is credit with the supplier, not off this purchase.
         return -(int) AccountTransaction::query()
             ->where('reference_type', $this->returnReferenceType())
             ->whereIn('reference_id', $ofThisDocument)
+            ->where('type', '!=', AccountTransaction::TYPE_CREDIT)
             ->sum('amount');
     }
 }

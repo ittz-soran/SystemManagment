@@ -159,11 +159,15 @@
                                     </span>
                                     <span class="small text-secondary">
                                         {{ $payment->paid_at->format(setting('date_format', 'Y-m-d')) }}
-                                        · {{ Str::headline($payment->payment_method) }}
+                                        · {{ App\Models\Payment::methodName($payment->payment_method) }}
+                                        {{-- Money back reads as money back, not as one more payment. --}}
+                                        @if($payment->direction === App\Models\Payment::DIRECTION_IN)
+                                            · <span class="text-success">{{ __('Money back from the supplier') }}</span>
+                                        @endif
                                     </span>
                                 </span>
                                 <span class="text-end">
-                                    <span class="money d-block">{{ money($payment->amount, false, $lens) }}</span>
+                                    <span class="money d-block {{ $payment->direction === App\Models\Payment::DIRECTION_IN ? 'text-success' : '' }}" data-payment-amount>{{ $payment->direction === App\Models\Payment::DIRECTION_IN ? '−' : '' }}{{ money($payment->amount, false, $lens) }}</span>
                                     {{-- Section 6: what was typed, and the rate of the day. --}}
                                     @if($purchase->owedIn() && $payment->foreign_amount !== null)
                                         <span class="small text-secondary">

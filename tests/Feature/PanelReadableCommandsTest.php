@@ -155,8 +155,10 @@ class PanelReadableCommandsTest extends TestCase
             'total', 'passed', 'serious', 'rebuildable', 'unavailable', 'rows', 'ran_for', 'failing',
         ], array_keys($found));
 
-        $this->assertSame(17, $found['total'], 'Section 10b is seventeen assertions');
-        $this->assertSame(17, $found['passed'], 'a freshly seeded shop contradicts itself nowhere');
+        // Seventeen, and since 2026-12-18 an eighteenth: every account agrees
+        // with its documents (Section 7, *Money the supplier keeps*).
+        $this->assertSame(18, $found['total'], 'Section 10b\'s seventeen assertions and the accounts check');
+        $this->assertSame(18, $found['passed'], 'a freshly seeded shop contradicts itself nowhere');
         $this->assertSame([], $found['failing']);
     }
 

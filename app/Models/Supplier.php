@@ -48,6 +48,16 @@ class Supplier extends Model
     }
 
     /**
+     * Payments on account — Section 7, *Money the supplier keeps*: the part of a
+     * payment the supplier kept, and money they hand back later. They belong to
+     * no purchase.
+     */
+    public function paymentsOnAccount(): MorphMany
+    {
+        return $this->morphMany(Payment::class, 'payable', 'payable_type', 'payable_id');
+    }
+
+    /**
      * Section 4: the ledger is the truth; `balance` is a cache of the latest
      * balance_after.
      */

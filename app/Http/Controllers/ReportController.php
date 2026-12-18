@@ -807,10 +807,12 @@ class ReportController extends Controller
     /** @return array<string, int> */
     private function cash(Carbon $from, Carbon $to): array
     {
-        $in = (int) Payment::whereBetween('paid_at', [$from, $to])
+        // Money only — a purchase paid from credit with the supplier moved
+        // none (Section 7, *Money the supplier keeps*).
+        $in = (int) Payment::movedMoney()->whereBetween('paid_at', [$from, $to])
             ->where('direction', Payment::DIRECTION_IN)->sum('amount');
 
-        $out = (int) Payment::whereBetween('paid_at', [$from, $to])
+        $out = (int) Payment::movedMoney()->whereBetween('paid_at', [$from, $to])
             ->where('direction', Payment::DIRECTION_OUT)->sum('amount');
 
         return ['in' => $in, 'out' => $out, 'net' => $in - $out];

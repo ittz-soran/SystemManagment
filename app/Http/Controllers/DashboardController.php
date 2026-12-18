@@ -90,11 +90,11 @@ class DashboardController extends Controller
      */
     private function whoOwes($accounts): array
     {
-        // Owing only, and this is about ZERO rather than about negatives: the
-        // suite's own invariant check forbids a negative balance outright, and
-        // Section 7 keeps the ledger from writing one. What this keeps out is
-        // the settled accounts — a shop with four hundred customers and two
-        // debts must read "2 accounts", not "400".
+        // Owing only. It keeps out the settled accounts — a shop with four
+        // hundred customers and two debts must read "2 accounts", not "400" —
+        // and, since 2026-12-18, a supplier below zero: they are holding the
+        // shop's money (Section 7, *Money the supplier keeps*), which is not
+        // something the shop owes them.
         $owing = (clone $accounts)->where('balance', '>', 0);
 
         return [

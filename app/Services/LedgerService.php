@@ -14,8 +14,12 @@ use RuntimeException;
  * The customer/supplier ledger (Section 4).
  *
  * account_transactions is the truth; customers.balance and suppliers.balance are
- * caches of the latest balance_after. Both floor at zero — a negative balance is
- * never allowed on either side (Section 4, Section 7).
+ * caches of the latest balance_after.
+ *
+ * A customer's balance floors at zero (Section 7, Refunds). A supplier's does
+ * not — Section 7, *Money the supplier keeps*, Soran, 2026-12-18: below zero is
+ * the supplier holding the shop's money. Flooring it dropped 297,100 of his on
+ * the floor without a trace.
  */
 class LedgerService
 {
@@ -23,8 +27,9 @@ class LedgerService
      * Post a signed amount to an account and return the resulting balance.
      *
      * A positive amount raises what is owed; a negative amount reduces it.
-     * The balance is clamped at zero, and the caller is told how much of the
-     * reduction did not fit — that overflow becomes cash (Section 7).
+     * A customer's balance is clamped at zero, and the caller is told how much
+     * of the reduction did not fit — that overflow becomes cash (Section 7).
+     * A supplier's is never clamped, so nothing is ever left over.
      *
      * @return array{balance: int, unapplied: int}
      */
@@ -47,9 +52,11 @@ class LedgerService
         $current = (int) $locked->balance;
         $target = $current + $amount;
 
-        // Section 7: the balance never goes below zero. Whatever would have taken
-        // it negative is handed back to the caller as cash.
-        $balance = max(0, $target);
+        // Section 7: a customer's balance never goes below zero. Whatever would
+        // have taken it negative is handed back to the caller as cash. A
+        // supplier's goes wherever the money says — below zero they are
+        // holding the shop's money, and the caller asked first.
+        $balance = $account instanceof Customer ? max(0, $target) : $target;
         $unapplied = $balance - $target;
 
         if ($amount !== 0 && ! ($amount < 0 && $balance === $current)) {
@@ -114,7 +121,7 @@ class LedgerService
      * Undo everything a document ever posted to an account.
      *
      * Reads what was *actually applied* rather than recomputing what should
-     * have been. A balance floors at zero, so a posting of -30,000 against a
+     * have been. A customer's balance floors at zero, so a posting of -30,000 against a
      * balance of 20,000 only ever applied -20,000; reversing the intended
      * figure would invent 10,000 out of nowhere. Section 8's edit and
      * Section 8b's soft delete both need this, and so does deleting a return.

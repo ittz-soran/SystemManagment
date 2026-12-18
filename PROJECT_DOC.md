@@ -359,8 +359,8 @@ The real stock is `SUM(stock_batches.quantity_remaining)`. The column exists onl
 - Scanning in the sale/purchase cart searches `barcode` first, then `sku`, then name.
 
 **suppliers** — id, name, phone, address, balance, timestamps
-> `balance` positive = the shop owes the supplier. **Negative is NOT allowed** — it floors at zero, mirroring customers.
-> If a return exceeds what you still owe (e.g. the purchase was already paid), the balance clears to zero and the remainder is **cash received back from the supplier** — a `payments` row with `direction = in` against the purchase return. This answers old open question 2.
+> `balance` positive = the shop owes the supplier. ~~Negative is NOT allowed~~ — **reversed 2026-12-18**: negative means the supplier is holding the shop's money, and it is never floored. See "Money the supplier keeps" in Section 7.
+> If a return exceeds what you still owe (e.g. the purchase was already paid), the balance clears to zero and the remainder is **cash received back from the supplier** — a `payments` row with `direction = in` against the purchase return. This answers old open question 2. *(Since 2026-12-18 the return screen asks instead: cash back, or the supplier keeps it as credit — Section 7.)*
 
 **customers** — id, name, phone, address, balance, **is_system**, **type** (`normal` / `government` — Soran, 2026-10-20, Section 9), timestamps
 > `balance` positive = the customer owes the shop. **Negative is NOT allowed** — it floors at zero. See "Refunds" in Section 7.
@@ -814,6 +814,80 @@ Reports read the direction, so cash in and cash out stay separate and legible. T
 If the customer owed nothing at all, the whole refund is cash.
 
 > The alternative — letting the balance go negative as store credit — is rejected. Real cash goes back to the customer, and the books should say so.
+
+### Money the supplier keeps — Soran, 2026-12-18
+
+**The problem, found on his own data.** One supplier was billed 2,384,930, sent 697,000 back and was paid 1,985,030 — 297,100 more than was owed. The ledger floored that payment at zero, so the 297,100 left the till and then left the books: no payment back, no credit, nothing on any screen. `PUR-00059` showed −297,100 still owed and the supplier showed 0.
+
+Asked what should happen, Soran:
+
+> *"بۆ ئەم حاڵەتە پارەکەی گەڕاندەوە، بۆ ئەو حاڵەتانی وەک ئەمن سیستەمەکە بڵێت ئایا پارەگەی دەگەڕێتەوە یان لای خۆی هەڵیگرتوە واتە لە حسابی دابینکەر بە سالب دەبێت بۆ کڕینەکان دوای ئەوە"*
+>
+> — this time the supplier gave the money back. For cases like this, the system should ask whether the money comes back or the supplier keeps it, which means the supplier's account goes negative, for the purchases after that.
+
+A return to the supplier asks the same question (*"بەڵێ، هەمان پرسیار"*), and the credit is used **by hand** (*"بە دەست"*), never automatically.
+
+**So Section 4's "negative is NOT allowed" is reversed for suppliers.** Customers are unchanged: Refunds, above, stands.
+
+1. **A supplier's balance is never floored.** Below zero means the supplier is holding the shop's money. `LedgerService::post` floors customers only; every supplier posting applies in full, so nothing can be dropped on the way.
+2. **Credit held = what the supplier's purchases still owe − the balance.** "What they owe" is each live purchase's own `amountDue()`, negatives included (Section 8b's bulk figure). The credit is worked out, never stored, so it cannot drift from the records it comes from.
+   - It is **0** in a shop that never used this — measured on his copy: 35 of 36 suppliers and all 21 customers agree to the dinar.
+   - It is **positive** when the supplier holds money.
+   - It is **negative** when money was paid that nothing accounts for. That is supplier #27, and the health check names it.
+3. **Paying a purchase more than it owes asks.** The payment screen shows the question as soon as the amount passes what is owed:
+   - **"They give the rest back now"** → only what was owed is recorded.
+   - **"They keep it"** → what was owed goes on the purchase, and the rest becomes a **payment on account**: a `payments` row whose payable is the **supplier**, direction `out`, in the method chosen. The ledger takes `−rest`, referencing that payment.
+   - A save above what is owed, with neither answer, is refused. A purchase that owes nothing makes all of it "the rest".
+   - A purchase owed in dollars cannot be overpaid at all (Section 6 already refuses), so it never asks.
+4. **A return to the supplier that goes past what is owed asks the same.**
+   - **What it can come off** is what the supplier's purchases still owe, no longer the balance. With credit held, the balance is lower than what the purchases owe, and a return on a purchase that still owes must come off that purchase, not come back as cash.
+   - **"Cash back"** is today's rule, and the default for the two flows with no screen to ask on (goods back and swaps).
+   - **"They keep it"** writes the part beyond as a ledger row of type **`credit`**, referencing the return. It is not a credit to the purchase: `creditedByReturns()` reads the return's `return` rows only.
+5. **Using the credit, by hand.** A purchase's payment screen offers the method **"Credit with the supplier"**, only while the supplier holds some. It takes up to what the purchase owes or the credit, whichever is less.
+   - It is a `payments` row with `payment_method = credit`, direction `out`, and **no ledger posting**: the balance already counted that money when it left the till.
+   - It is **never cash**. The till, the day's totals and the cash reports leave it out.
+6. **Money back, later.** The supplier's page offers "Money back from the supplier" while credit is held: a payment on account, direction `in`, at most the credit, ledger `+amount`.
+7. **Undoing.** Anything that would take the credit below zero is refused, because the credit has been used: deleting or lowering a payment on account, or deleting a return that kept credit. A supplier already below zero (history) may still do anything that does not take them further below.
+8. **Customers get no credit (Section 7).** Their side of the same hole is closed by refusing what would fall through:
+   - a payment on an invoice above what that invoice owes (hand back change instead);
+   - a payment, or a receipt, above what the customer owes in all, when a return on another invoice has already taken part of it.
+9. **Edits.** Raising a payment past what its document owes is refused on both sides. A credit payment stays a credit payment, and a cash one cannot become one: they move the ledger differently, and an edit is not the place to change which.
+10. **Health check:** *every account matches its documents*. For a customer, documents = balance. For a supplier, documents − balance ≥ 0.
+
+**Schema** (one migration, enums widened, MariaDB refuses any other word):
+- `payments.payable_type` gains `supplier`;
+- `payments.payment_method` gains `credit`;
+- `account_transactions.type` gains `credit`.
+
+**His 297,100** is recorded the way it happened: money **in** on `PUR-00059`.
+- **What the numbers say happened.** `PRT-00006` sent back 697,000 against `PUR-00059`, which still owed 399,900. The return came off the account (the supplier was owed on other purchases), and `PUR-00059` was left 297,100 overpaid. Then `PUR-00070` (697,000) was paid in full, the account ran past zero, and the floor dropped the 297,100 from that payment.
+- `PUR-00059` is owed in dollars, and a dollar purchase's payment screen takes money **out** only (Section 6: money back goes through a return). So **a dollar purchase that is overpaid also takes money back**: in dinars, at most what it is overpaid by. The row carries its dollars at the purchase's own rate, or the purchase would stay overpaid in dollars.
+- Money in on a purchase moves the till and not the ledger (`PaymentService::settlingAccount`), and the ledger already lost those 297,100. So the purchase lands on 0 owed, the supplier on 0, and the check goes green — verified on his copy.
+
+**Built 2026-12-18**:
+- **Schema** (migration `000067`): the three enums, and `suppliers.balance` and `account_transactions.balance_after` made signed. MariaDB found that last one: both were UNSIGNED, the floor written into the schema, and the first payment a supplier kept answered *1264 Out of range*. SQLite has no unsigned types and passed it.
+- `LedgerService::post` floors customers only. `App\Support\SupplierCredit` works out what a supplier holds and refuses any undoing that would take it below zero.
+- **Payments**:
+  - `PaymentController::take()` asks about a purchase paid past what it owes, and records the rest on account with `PaymentService::recordOnAccount()`.
+  - It refuses a customer's money past the invoice or the account.
+  - It pays a purchase from credit with method `credit`, which posts nothing.
+  - Money back on account is capped at what is held. An overpaid dollar purchase takes money back in dinars, with its dollars.
+  - Corrections refuse what the screen would refuse, and a receipt refuses past what the customer owes in all.
+- **Returns**: what a return can come off is what the purchases owe (`SupplierCredit::owedOnPurchases`). Past it, the form asks. The kept part is a `credit` ledger row, and both credited-by-returns readers leave it out.
+- **Screens**:
+  - the question on the payment form and the return form, shown when it applies and required when shown;
+  - the credit option and "money back" form;
+  - the supplier page saying "The supplier owes the shop" and what they hold, with a held line in the still-owed table;
+  - money back marked as such on the purchase.
+- **Never cash**: payment method names are translated wherever a payment is listed. A credit payment is left out of the day's totals, the cash report and the payments list's totals.
+- **Health check**: the eighteenth check, *every account agrees with its documents* (the panel's `data:check --json` now reports 18).
+- **Tests**: the teardown assertion "no supplier below zero" became "no supplier below zero by more than recorded as kept". Two dollar tests write their old rows floored, as they were then.
+- `SupplierCreditTest`, 28 tests. 30 guards were sabotaged and all were caught. At first the orphan-link guard was not, until a test removed the supplier under a payment on account.
+- **His copy, on MariaDB**:
+  - before: 17 of 18 checks agree, and the eighteenth names one supplier, 297,100;
+  - money back recorded on `PUR-00059` in the browser: due 0 in dinars and in dollars, supplier 0, all 18 agree.
+- Driven in Chromium in Kurdish: the question appears past the due, a save without an answer is stopped, kept → the supplier page shows 246,000 held, paid from credit by hand → held 0, and the return form asks once the credit passes what is owed. No console errors.
+- Related tests on MariaDB: 265, green. Suite: 1,791 tests, 3 skipped as before.
 
 ### Purchase return when the purchase had a discount
 
@@ -3792,6 +3866,6 @@ What remains needs a real server rather than more code:
 - **The permission catalogue is derived, not specified.** Section 4 gives the default set and a few examples; the ~55 keys now in `PermissionSeeder::CATALOGUE` were generated from the Section 9 page list. Since it governs who can do what, it is worth reading once.
 - **Public registration was removed.** Breeze ships a `/register` route; Section 9 makes user creation admin-only, so leaving it would have let anyone reaching the shop's URL create an account. New staff are added at `/users`. Password reset also needs a real mail driver configured before it works — until then, an admin resets a password from the Users screen.
 
-Resolved during design: negative customer balance (not allowed → cash refund) · negative supplier balance (not allowed → cash back) · roles (admin + user with per-user permissions) · walk-ins (Cash Customer) · editing rights (permission-based) · cash/till tracking (not included) · expense categories (managed list) · full returns (status `returned`, never voided).
+Resolved during design: negative customer balance (not allowed → cash refund) · negative supplier balance (not allowed → cash back; **reversed 2026-12-18** — Section 7, *Money the supplier keeps*) · roles (admin + user with per-user permissions) · walk-ins (Cash Customer) · editing rights (permission-based) · cash/till tracking (not included) · expense categories (managed list) · full returns (status `returned`, never voided).
 
 Add new questions here as they come up during the build.

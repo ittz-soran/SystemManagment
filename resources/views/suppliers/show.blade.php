@@ -34,9 +34,29 @@
          account_transactions is the truth; the balance column is a cache. --}}
     <div class="card mb-3">
         <div class="card-body d-flex justify-content-between align-items-center">
-            <div class="text-secondary">{{ __('The shop owes') }}</div>
-            <div class="fs-4 fw-semibold money">{{ money($supplier->balance, in: $lens) }}</div>
+            {{-- Section 7, *Money the supplier keeps*: below zero, the supplier
+                 is holding the shop's money — said in words, not with a minus. --}}
+            @if($supplier->balance < 0)
+                <div class="text-secondary">{{ __('The supplier owes the shop') }}</div>
+                <div class="fs-4 fw-semibold money text-success" id="supplier-balance">{{ money(-$supplier->balance, in: $lens) }}</div>
+            @else
+                <div class="text-secondary">{{ __('The shop owes') }}</div>
+                <div class="fs-4 fw-semibold money" id="supplier-balance">{{ money($supplier->balance, in: $lens) }}</div>
+            @endif
         </div>
+        @if($held > 0)
+            <div class="card-footer d-flex justify-content-between align-items-center gap-2 flex-wrap" id="supplier-holds">
+                <span>
+                    {{ __('Holding for you') }}:
+                    <span class="money fw-semibold text-success">{{ money($held, in: $lens) }}</span>
+                </span>
+                @if($moneyBackUrl)
+                    <a href="{{ $moneyBackUrl }}" class="btn btn-sm btn-outline-success" id="money-back">
+                        <i class="bi bi-cash-coin me-1"></i>{{ __('Money back from the supplier') }}
+                    </a>
+                @endif
+            </div>
+        @endif
     </div>
 
     @include('partials.still-owed', ['customer' => false])

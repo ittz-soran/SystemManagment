@@ -10,9 +10,11 @@
     @param  int         $notOnADocument   the part of the balance no document holds
     @param  bool        $customer         whose page this is
     @param  string|null $payUrl           the one-payment-over-several form, when allowed
+    @param  int         $held             what a supplier is holding for the shop (Section 7)
     @param  Currency|null $lens
 --}}
-@if($open->isNotEmpty() || $notOnADocument !== 0)
+@php($held ??= 0)
+@if($open->isNotEmpty() || $notOnADocument !== 0 || $held > 0)
     <div class="card mb-3" id="still-owed">
         <div class="card-header d-flex justify-content-between align-items-center gap-2 flex-wrap">
             <span>{{ $customer ? __('Invoices still owed') : __('Purchases still owed') }}</span>
@@ -67,11 +69,23 @@
                         <td class="money">{{ money($notOnADocument, false, $lens) }}</td>
                     </tr>
                 @endif
+
+                {{-- Section 7, *Money the supplier keeps*: theirs to hold,
+                     yours to use on a purchase by hand, or to take back. --}}
+                @if($held > 0)
+                    <tr class="text-success" data-held>
+                        <td colspan="5">
+                            {{ __('Held by the supplier for you') }}
+                            <div class="small">{{ __('Use it on a purchase from that purchase\'s payment screen, or take it back.') }}</div>
+                        </td>
+                        <td class="money">−{{ money($held, false, $lens) }}</td>
+                    </tr>
+                @endif
                 </tbody>
                 <tfoot>
                 <tr class="fw-semibold">
                     <td colspan="5">{{ __('Total') }}</td>
-                    <td class="money">{{ money((int) $open->sum('due') + $notOnADocument, false, $lens) }}</td>
+                    <td class="money">{{ money((int) $open->sum('due') + $notOnADocument - $held, false, $lens) }}</td>
                 </tr>
                 </tfoot>
             </table>

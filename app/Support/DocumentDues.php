@@ -126,6 +126,8 @@ final class DocumentDues
         $creditedByDocument = AccountTransaction::query()
             ->join($returns, "{$returns}.id", '=', 'account_transactions.reference_id')
             ->where('account_transactions.reference_type', $document->returnsLedgerType())
+            // Not the part the supplier kept — the trait leaves it out too.
+            ->where('account_transactions.type', '!=', AccountTransaction::TYPE_CREDIT)
             ->whereNull("{$returns}.deleted_at")
             ->whereIn("{$returns}.{$parent}", $ids)
             ->groupBy("{$returns}.{$parent}")

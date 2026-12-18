@@ -533,7 +533,7 @@ class DataCheckTest extends TestCase
 
         $report = app(DataIntegrityService::class)->run();
 
-        $this->assertSame(17, count($report['checks']), 'every check still reported');
+        $this->assertSame(18, count($report['checks']), 'every check still reported');
         $this->assertGreaterThan(0, $report['unavailable'], 'the broken ones said so');
 
         $broken = collect($report['checks'])
