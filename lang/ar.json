@@ -2798,5 +2798,6 @@
     "What happens to the rest?": "ماذا يحدث للزيادة؟",
     ":document is overpaid by only :over.": "المدفوع زائداً على :document هو :over فقط.",
     "Money back from the supplier goes through a purchase return — :document is not overpaid.": "استرداد المال من المورد يكون عبر مرتجع شراء — :document غير مدفوع زائداً.",
-    ":document is overpaid by :over. Money the supplier handed back is written here.": "دُفع على :document زيادة قدرها :over. يُسجَّل هنا المال الذي أعاده المورد."
+    ":document is overpaid by :over. Money the supplier handed back is written here.": "دُفع على :document زيادة قدرها :over. يُسجَّل هنا المال الذي أعاده المورد.",
+    "A payment is recorded from its document. Open the sale or purchase and press Record payment.": "تُسجَّل الدفعة من مستندها. افتح عملية البيع أو الشراء واضغط «تسجيل دفعة»."
 }

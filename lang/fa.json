@@ -2798,5 +2798,6 @@
     "What happens to the rest?": "مازاد چه می‌شود؟",
     ":document is overpaid by only :over.": ":document فقط :over بیش از بدهی پرداخت شده است.",
     "Money back from the supplier goes through a purchase return — :document is not overpaid.": "پول برگشتی از تأمین‌کننده از راه مرجوعی خرید است — :document بیش از بدهی پرداخت نشده.",
-    ":document is overpaid by :over. Money the supplier handed back is written here.": "روی :document مبلغ :over بیش از بدهی پرداخت شده. پولی که تأمین‌کننده برگردانده اینجا ثبت می‌شود."
+    ":document is overpaid by :over. Money the supplier handed back is written here.": "روی :document مبلغ :over بیش از بدهی پرداخت شده. پولی که تأمین‌کننده برگردانده اینجا ثبت می‌شود.",
+    "A payment is recorded from its document. Open the sale or purchase and press Record payment.": "پرداخت از سند خودش ثبت می‌شود. فروش یا خرید را باز کنید و «ثبت پرداخت» را بزنید."
 }

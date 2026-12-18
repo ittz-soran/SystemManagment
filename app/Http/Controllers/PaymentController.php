@@ -86,8 +86,22 @@ class PaymentController extends Controller
         ]);
     }
 
-    public function create(Request $request): View
+    public function create(Request $request): View|RedirectResponse
     {
+        /*
+         * The screen is opened from a document's Record payment button. With
+         * none behind it — a typed address, an old bookmark — it answered with
+         * an error page (the pre-sale review, 2026-12-18). It says where a
+         * payment is recorded from instead. A document that is named and not
+         * there is still a plain 404, from resolvePayable().
+         */
+        if (! in_array($request->string('payable_type')->toString(), self::PAYABLES, true)
+            || $request->integer('payable_id') < 1) {
+            return redirect()
+                ->route('payments.index')
+                ->with('error', __('A payment is recorded from its document. Open the sale or purchase and press Record payment.'));
+        }
+
         $payable = $this->resolvePayable(
             $request->string('payable_type')->toString(),
             $request->integer('payable_id'),
@@ -185,6 +199,19 @@ class PaymentController extends Controller
     }
 
     /**
+     * Section 8: nothing dated before the closing date can be created. Editing
+     * and deleting a payment asked this, and so did a receipt; recording one
+     * from this screen did not, until the pre-sale review, 2026-12-18. Every
+     * way the screen records money calls it first.
+     */
+    private function refuseAClosedDate(Carbon $paidAt): void
+    {
+        if (books_closed_on($paidAt)) {
+            throw new RuntimeException(__('Locked: this date is in a closed period.'));
+        }
+    }
+
+    /**
      * Record one payment, and say what became of it.
      *
      * Section 7, *Money the supplier keeps*, Soran, 2026-12-18. Before this, a
@@ -203,6 +230,8 @@ class PaymentController extends Controller
         $method = $data['payment_method'];
         $paidAt = Carbon::parse($data['paid_at']);
         $notes = $data['notes'] ?? null;
+
+        $this->refuseAClosedDate($paidAt);
 
         if ($method === Payment::METHOD_CREDIT && ! ($payable instanceof Purchase && $direction === Payment::DIRECTION_OUT)) {
             throw new RuntimeException(__('Credit with the supplier only pays a purchase.'));
@@ -678,6 +707,8 @@ class PaymentController extends Controller
 
         try {
             DB::transaction(function () use ($purchase, $data, $foreign, $request) {
+                $this->refuseAClosedDate(Carbon::parse($data['paid_at']));
+
                 // Locked, so two people paying the last dollar at once cannot
                 // both close it.
                 $locked = Purchase::whereKey($purchase->id)->lockForUpdate()->firstOrFail();
@@ -736,6 +767,8 @@ class PaymentController extends Controller
 
         try {
             DB::transaction(function () use ($purchase, $data, $amount, $request) {
+                $this->refuseAClosedDate(Carbon::parse($data['paid_at']));
+
                 $locked = Purchase::whereKey($purchase->id)->lockForUpdate()->firstOrFail();
                 $over = -$locked->amountDue();
 

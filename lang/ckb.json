@@ -2798,5 +2798,6 @@
     "What happens to the rest?": "زیادەکە چی لێ دێت؟",
     ":document is overpaid by only :over.": "تەنها :over زیاتر دراوە لەسەر :document.",
     "Money back from the supplier goes through a purchase return — :document is not overpaid.": "پارە گەڕانەوە لە دابینکەرەوە لە ڕێگەی گەڕاندنەوەی کڕینەوە دەبێت — :document زیاتری بۆ نەدراوە.",
-    ":document is overpaid by :over. Money the supplier handed back is written here.": ":over زیاتر دراوە لەسەر :document. ئەو پارەیەی دابینکەر گەڕاندوویەتیەوە لێرە تۆمار دەکرێت."
+    ":document is overpaid by :over. Money the supplier handed back is written here.": ":over زیاتر دراوە لەسەر :document. ئەو پارەیەی دابینکەر گەڕاندوویەتیەوە لێرە تۆمار دەکرێت.",
+    "A payment is recorded from its document. Open the sale or purchase and press Record payment.": "پارەدان لە پسووڵەکەی خۆیەوە تۆمار دەکرێت. فرۆشتنەکە یان کڕینەکە بکەرەوە و «تۆمارکردنی پارەدان» دابگرە."
 }

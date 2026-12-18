@@ -1009,6 +1009,15 @@ Delete the dependent record first (if it's within its own 24h), and the parent u
 ### Closed periods
 `settings.books_closed_before` (date). Nothing dated before it can be created, edited, or deleted. Once a month's profit has been reviewed, freeze it.
 
+> **A payment on its own was the exception — found in the pre-sale review, 2026-12-18.** Editing and deleting a payment checked the date, and so did a receipt over several invoices, but *recording* one from a document's payment screen did not: a payment typed with last month's date went into a closed month. Every way that screen records money now refuses a closed date first — in dinars, in dollars, and money back.
+>
+> **Built 2026-12-18**, together with the screen opened without a document (Section 9, Payments):
+> - `PaymentController::refuseAClosedDate()` is called first by every way the payment screen records money: in dinars, in dollars, and money back on an overpaid dollar purchase.
+> - `create()` sends a screen with no document, or a kind it cannot pay, back to the payments list with a sentence. A document that is named and missing is still a 404.
+> - `PaymentScreenGuardsTest`, 7 tests, written first and seen failing on the old code (a 500 twice, and three closed-month payments taken). Five guards were sabotaged and all were caught.
+> - The third small fault in the review — the notification bell writing "Updated User" into the activity log — went with the activity-log fix (Section 8, Audit, `User::QUIET`).
+> - Related tests also run on MariaDB. Suite: 1,798 tests, 3 skipped as before.
+
 ### Audit
 Every edit writes an `activity_logs` row with before/after in the description and the full previous version in `old_values` JSON.
 
@@ -1772,6 +1781,7 @@ Rules:
 - [x] **Sale Return** — partial or full, per line
 - [x] **Purchase Return** — partial or full, per line, editable credit
 - [x] **Payments** — record money in or out against a specific sale or purchase: a customer paying an invoice (`in`), paying a supplier (`out`), a cash refund to a customer (`out`), or cash back from a supplier (`in`)
+  - *2026-12-18, the pre-sale review:* the payment screen is always opened from its document, by the document's **Record payment** button. Opened with none behind it — a typed address, an old bookmark — it answered with an error page. It now goes back to the payments list and says where a payment is recorded from. A document that is not there is still a plain *not found*.
 - [x] **Expenses** — CRUD against a managed category list
 - [x] **Expense Categories** — CRUD, admin only; deactivate rather than delete
 - [x] **Stock Adjustments** — manual +/− with reason (damage, theft, miscount, fixing a locked document). Decreases consume FIFO batches; increases create a batch with an entered cost. **Without this, any mistake older than 24h is uncorrectable.**
