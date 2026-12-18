@@ -29,6 +29,14 @@ class AccountTransaction extends Model
 
     public const TYPE_OPENING_BALANCE = 'opening_balance';
 
+    /**
+     * The part of a return the supplier kept rather than handed back — Section
+     * 7, *Money the supplier keeps*. A word of its own because it is NOT a
+     * credit to the purchase the goods came from: a return's `return` rows are
+     * what the purchase was credited, and this is what was left over.
+     */
+    public const TYPE_CREDIT = 'credit';
+
     protected function casts(): array
     {
         return ['amount' => 'integer', 'balance_after' => 'integer'];

@@ -186,22 +186,41 @@
                             <div class="running-total mb-3" id="credit-headline">0</div>
 
                             {{-- Section 4: if the return exceeds what you still owe,
-                                 the balance clears to zero and the remainder is cash
-                                 received back from the supplier. --}}
+                                 the remainder comes back from the supplier — and
+                                 Section 7, *Money the supplier keeps*, 2026-12-18:
+                                 as cash, or kept by them. What it can come off is
+                                 what the purchases owe, not the balance. --}}
                             <div class="small">
                                 <div class="d-flex justify-content-between">
                                     <span class="text-secondary">{{ __('You currently owe') }}</span>
-                                    <span class="money">{{ money($purchase->supplier->balance, false, $lens) }}</span>
+                                    <span class="money">{{ money(max(0, $owedOnPurchases), false, $lens) }}</span>
                                 </div>
                                 <div class="d-flex justify-content-between">
                                     <span class="text-secondary">{{ __('Applied to what you owe') }}</span>
                                     <span class="money" id="applied-to-balance">0</span>
                                 </div>
                                 <div class="d-flex justify-content-between fw-semibold">
-                                    <span>{{ __('Cash back from supplier') }}</span>
+                                    <span>{{ __('The rest') }}</span>
                                     <span class="money" id="cash-back">0</span>
                                 </div>
                             </div>
+
+                            {{-- Shown by the script below once there is a rest. --}}
+                            <fieldset class="mt-3 border-top pt-3" id="the-rest" hidden>
+                                <legend class="fs-6 fw-semibold mb-2">{{ __('What happens to the rest?') }}</legend>
+                                <div class="list-group">
+                                    <label class="list-group-item d-flex gap-2 align-items-start" for="the-rest-back">
+                                        <input class="form-check-input flex-shrink-0 mt-1" type="radio" name="the_rest" value="back" id="the-rest-back"
+                                               @checked(old('the_rest') === 'back')>
+                                        <span>{{ __('They hand it back now, as cash') }}</span>
+                                    </label>
+                                    <label class="list-group-item d-flex gap-2 align-items-start" for="the-rest-keep">
+                                        <input class="form-check-input flex-shrink-0 mt-1" type="radio" name="the_rest" value="keep" id="the-rest-keep"
+                                               @checked(old('the_rest') === 'keep')>
+                                        <span>{{ __(':supplier keeps it — the account goes below zero, for the purchases after this', ['supplier' => $purchase->supplier->name]) }}</span>
+                                    </label>
+                                </div>
+                            </fieldset>
                         </div>
                     </div>
 
@@ -232,7 +251,9 @@
             const cashEl = document.getElementById('cash-back');
             const saveButton = document.getElementById('save-return');
 
-            const owed = {{ (int) $purchase->supplier->balance }};
+            const owed = {{ max(0, (int) $owedOnPurchases) }};
+            const rest = document.getElementById('the-rest');
+            const restRadios = [...rest.querySelectorAll('[name="the_rest"]')];
 
             /*
              * One implementation, in the layout head — the running total and
@@ -288,6 +309,11 @@
                 const applied = Math.min(owed, total);
                 appliedEl.textContent = format(applied);
                 cashEl.textContent = format(total - applied);
+
+                // Section 7: past what is owed, asked — cash back or kept.
+                const asks = total - applied > 0;
+                rest.hidden = ! asks;
+                restRadios.forEach((radio) => { radio.required = asks; });
 
                 saveButton.disabled = total <= 0;
             }

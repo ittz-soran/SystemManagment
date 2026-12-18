@@ -315,7 +315,7 @@ Every shop is on the same server, so the panel reads directly — no HTTP endpoi
 - **Its settings and data:** a second database connection, configured at runtime from the customer row. Read-only queries.
 - **Its storage:** the filesystem, under `shop_home`.
 - **Its own opinion of itself:** run its artisan commands through the shared codebase with `SHOP_HOME` set — `licence:show`, `migrate:status`, the data check. This is exactly how a shop runs, so the answer is the shop's own.
-- **Its data check:** the seventeen Section 10b assertions from PROJECT_DOC, against live data. Read-only, deliberately: a contradiction is evidence, and repairing it before it has been read destroys the record of what went wrong.
+- **Its data check:** the seventeen Section 10b assertions from PROJECT_DOC, and since 2026-12-18 an eighteenth — every account agrees with its documents (PROJECT_DOC Section 7, *Money the supplier keeps*) — against live data. Read-only, deliberately: a contradiction is evidence, and repairing it before it has been read destroys the record of what went wrong.
 
 **If a customer is ever hosted elsewhere,** this is the part that changes, and it changes alone. Keep the reading behind one service so a second implementation can slot in.
 

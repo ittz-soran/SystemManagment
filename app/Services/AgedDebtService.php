@@ -6,6 +6,7 @@ use App\Models\Customer;
 use App\Models\Purchase;
 use App\Models\Sale;
 use App\Models\Supplier;
+use App\Support\DocumentDues;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Collection;
@@ -53,7 +54,7 @@ class AgedDebtService
     public function receivable(?Carbon $asAt = null): array
     {
         return $this->build(
-            Sale::query()->with('payments', 'returns')->whereNotNull('customer_id'),
+            Sale::query()->whereNotNull('customer_id'),
             'customer_id',
             'sale_date',
             Customer::query(),
@@ -65,7 +66,7 @@ class AgedDebtService
     public function payable(?Carbon $asAt = null): array
     {
         return $this->build(
-            Purchase::query()->with('payments', 'returns')->whereNotNull('supplier_id'),
+            Purchase::query()->whereNotNull('supplier_id'),
             'supplier_id',
             'purchase_date',
             Supplier::query(),
@@ -87,12 +88,19 @@ class AgedDebtService
         /*
          * Chunked, because "every document that might still be owed" is not a
          * set this can promise is small — a shop that never records payments
-         * has all of them. The relations are eager-loaded per chunk so the
-         * amountDue() calls below do not each go back to the database.
+         * has all of them.
+         *
+         * ⚠️ And what each one owes is worked out for the chunk at once —
+         * Section 8b, 2026-12-18. The comment here used to say eager-loading
+         * payments and returns kept amountDue() off the database; it did not,
+         * since amountDue() queries rather than reading the relations, and six
+         * months of trading made this report 11,602 queries.
          */
         $documents->where($dateColumn, '<=', $asAt)
             ->orderBy('id')
             ->chunk(500, function (Collection $chunk) use (&$owed, $foreignKey, $dateColumn, $asAt) {
+                DocumentDues::load($chunk);
+
                 foreach ($chunk as $document) {
                     $due = $document->amountDue();
 

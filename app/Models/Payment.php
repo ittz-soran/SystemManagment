@@ -4,6 +4,7 @@ namespace App\Models;
 
 use App\Models\Concerns\HidesArchivedPeriod;
 use Illuminate\Database\Eloquent\Attributes\Fillable;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\MorphTo;
@@ -28,6 +29,16 @@ class Payment extends Model
     public const DIRECTION_IN = 'in';
 
     public const DIRECTION_OUT = 'out';
+
+    /**
+     * A purchase paid out of what the supplier already holds — Section 7,
+     * *Money the supplier keeps*, Soran, 2026-12-18: used *"بە دەست"*, by
+     * hand. No money moves and the ledger is not posted, so it is never cash.
+     */
+    public const METHOD_CREDIT = 'credit';
+
+    /** Every way money can actually move. */
+    public const MONEY_METHODS = ['cash', 'bank', 'transfer'];
 
     /**
      * What a payment settled of its document, as SQL — Section 6, *A dollar
@@ -56,6 +67,33 @@ class Payment extends Model
             'rate_difference' => 'integer',
             'paid_at' => 'datetime',
         ];
+    }
+
+    /**
+     * Payments that moved money — every method but credit. The till, the
+     * day's totals and the cash reports read only these.
+     */
+    public function scopeMovedMoney(Builder $query): Builder
+    {
+        return $query->where('payment_method', '!=', self::METHOD_CREDIT);
+    }
+
+    /** The method in the shop's own words. Literals, so translations:check sees them. */
+    public static function methodName(?string $method): string
+    {
+        return match ($method) {
+            'cash' => __('Cash'),
+            'bank' => __('Bank'),
+            'transfer' => __('Transfer'),
+            self::METHOD_CREDIT => __('Credit with the supplier'),
+            default => (string) $method,
+        };
+    }
+
+    /** A payment on account — Section 7: it belongs to the supplier, not a purchase. */
+    public function isOnAccount(): bool
+    {
+        return $this->payable_type === (new Supplier)->getMorphClass();
     }
 
     /** The dinars of its document this payment settled. */

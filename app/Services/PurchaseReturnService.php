@@ -10,7 +10,9 @@ use App\Models\PurchaseReturn;
 use App\Models\PurchaseReturnItem;
 use App\Models\StockBatch;
 use App\Models\StockMovement;
+use App\Models\Supplier;
 use App\Models\User;
+use App\Support\SupplierCredit;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\DB;
 use RuntimeException;
@@ -41,6 +43,7 @@ class PurchaseReturnService
         Carbon $returnDate,
         ?string $reason = null,
         string $paymentMethod = 'cash',
+        bool $supplierKeepsTheRest = false,
     ): PurchaseReturn {
         $lines = array_values(array_filter($lines, fn (array $l) => ($l['quantity'] ?? 0) > 0));
 
@@ -52,7 +55,7 @@ class PurchaseReturnService
             throw new RuntimeException(__('Locked: this date is in a closed period.'));
         }
 
-        return DB::transaction(function () use ($purchase, $lines, $user, $returnDate, $reason, $paymentMethod) {
+        return DB::transaction(function () use ($purchase, $lines, $user, $returnDate, $reason, $paymentMethod, $supplierKeepsTheRest) {
             $return = PurchaseReturn::create([
                 'document_no' => $this->numbers->next(DocumentNumberService::PREFIX_PURCHASE_RETURN),
                 'purchase_id' => $purchase->id,
@@ -125,7 +128,7 @@ class PurchaseReturnService
 
             $return->forceFill(['total_amount' => $total])->save();
 
-            $this->settleCredit($return, $purchase, $total, $user, $paymentMethod, $occurredAt);
+            $this->settleCredit($return, $purchase, $total, $user, $paymentMethod, $occurredAt, $supplierKeepsTheRest);
 
             $this->purchases->recalculateStatus($purchase->refresh());
 
@@ -192,11 +195,17 @@ class PurchaseReturnService
                 ])->save();
             }
 
+            // Section 7: credit the supplier kept may already have paid for
+            // something. Locked — after the lines, the order a return is made
+            // in — then measured, and refused at the end if it has.
+            $supplier = Supplier::whereKey($return->supplier_id)->lockForUpdate()->firstOrFail();
+            $creditBefore = SupplierCredit::held($supplier);
+
             // Whatever the credit actually came off the supplier's balance goes
             // back on. Read rather than recomputed, because a balance floors at
             // zero and the credit may not have applied in full.
             $this->ledger->reverseDocument(
-                account: $return->supplier()->firstOrFail(),
+                account: $supplier,
                 reference: $return,
                 user: $user,
                 notes: __('Reversal of :document', ['document' => $return->document_no]),
@@ -226,6 +235,8 @@ class PurchaseReturnService
 
             $this->purchases->recalculateStatus($return->purchase->refresh());
 
+            SupplierCredit::refuseIfOverdrawn($supplier, $creditBefore);
+
             // The user is passed rather than left to auth(), so a delete driven
             // from a command or a test is attributed just as well as one from
             // the screen.
@@ -240,9 +251,17 @@ class PurchaseReturnService
     }
 
     /**
-     * Section 4: if a return exceeds what you still owe — the purchase was already
-     * paid — the balance clears to zero and the remainder is cash received back
-     * from the supplier.
+     * The credit comes off what the shop owes on purchases; whatever is left
+     * over is either cash handed back or kept by the supplier.
+     *
+     * Section 4 said: if a return exceeds what you still owe — the purchase was
+     * already paid — the balance clears to zero and the remainder is cash
+     * received back from the supplier. Section 7, *Money the supplier keeps*,
+     * Soran, 2026-12-18, adds the question — *"بەڵێ، هەمان پرسیار"* — and moves
+     * what it can come off from the balance to what the supplier's purchases
+     * still owe. They are the same figure until a supplier holds credit; then
+     * the balance is the lower, and a return on a purchase that still owes
+     * must come off that purchase, not come back as cash.
      */
     private function settleCredit(
         PurchaseReturn $return,
@@ -251,30 +270,54 @@ class PurchaseReturnService
         User $user,
         string $paymentMethod,
         Carbon $occurredAt,
+        bool $supplierKeepsTheRest,
     ): void {
-        $supplier = $purchase->supplier()->firstOrFail();
+        // Locked before it is measured, so two returns at once queue here.
+        $supplier = Supplier::whereKey($purchase->supplier_id)->lockForUpdate()->firstOrFail();
 
-        $result = $this->ledger->post(
-            account: $supplier,
-            type: AccountTransaction::TYPE_RETURN,
-            amount: -$total,
-            reference: $return,
-            user: $user,
-            notes: $return->document_no,
-        );
+        // This return has no ledger rows yet, so it is not in the figure.
+        $offPurchases = min($total, max(0, SupplierCredit::owedOnPurchases($supplier)));
+        $rest = $total - $offPurchases;
 
-        $cashBack = $result['unapplied'];
-
-        if ($cashBack > 0) {
-            $this->payments->record(
-                payable: $return,
-                amount: $cashBack,
-                direction: Payment::DIRECTION_IN,
+        if ($offPurchases > 0) {
+            $this->ledger->post(
+                account: $supplier,
+                type: AccountTransaction::TYPE_RETURN,
+                amount: -$offPurchases,
+                reference: $return,
                 user: $user,
-                method: $paymentMethod,
-                paidAt: $occurredAt,
-                notes: __('Cash received back for :document', ['document' => $return->document_no]),
+                notes: $return->document_no,
             );
         }
+
+        if ($rest <= 0) {
+            return;
+        }
+
+        if ($supplierKeepsTheRest) {
+            // Not a credit to the purchase — `credit`, so creditedByReturns()
+            // passes it by. The balance goes below what the purchases owe by
+            // exactly this, which is what SupplierCredit reads back.
+            $this->ledger->post(
+                account: $supplier,
+                type: AccountTransaction::TYPE_CREDIT,
+                amount: -$rest,
+                reference: $return,
+                user: $user,
+                notes: __('Kept by the supplier from :document', ['document' => $return->document_no]),
+            );
+
+            return;
+        }
+
+        $this->payments->record(
+            payable: $return,
+            amount: $rest,
+            direction: Payment::DIRECTION_IN,
+            user: $user,
+            method: $paymentMethod,
+            paidAt: $occurredAt,
+            notes: __('Cash received back for :document', ['document' => $return->document_no]),
+        );
     }
 }

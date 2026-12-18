@@ -4,7 +4,7 @@
 @section('steps')<x-document-steps :document="$payment" />@endsection
 @section('subheading')
     {{ $payment->paid_at->format(setting('date_format', 'Y-m-d')) }}
-    · {{ Str::headline($payment->payment_method) }}
+    · {{ App\Models\Payment::methodName($payment->payment_method) }}
 @endsection
 
 @section('actions')
@@ -17,15 +17,21 @@
 
     @can('payments.delete')
         {{-- Section 8b: removing the payment puts the debt back. --}}
+        @php
+            // What goes back on is what it settled — on a dollar purchase, its
+            // dollars. Two literal sentences, so translations:check sees both.
+            $undone = [
+                'document' => $payment->document_no,
+                'amount' => $payment->foreign_amount !== null && $payment->payable instanceof App\Models\Purchase && $payment->payable->owedIn()
+                    ? $payment->payable->inItsCurrency($payment->foreign_amount)
+                    : money($payment->amount, in: $lens),
+            ];
+            $confirm = $payment->isOnAccount()
+                ? __('Delete :document? :amount comes off what the supplier is holding for you.', $undone)
+                : __('Delete :document? :amount goes back onto what is owed.', $undone);
+        @endphp
         <form action="{{ route('payments.destroy', $payment) }}" method="POST"
-              onsubmit="return confirm(@js(__('Delete :document? :amount goes back onto what is owed.', [
-                  'document' => $payment->document_no,
-                  // What goes back on is what it settled — on a dollar
-                  // purchase, its dollars.
-                  'amount' => $payment->foreign_amount !== null && $payment->payable instanceof App\Models\Purchase && $payment->payable->owedIn()
-                      ? $payment->payable->inItsCurrency($payment->foreign_amount)
-                      : money($payment->amount, in: $lens),
-              ])))">
+              onsubmit="return confirm(@js($confirm))">
             @csrf
             @method('DELETE')
             <x-return-to />
@@ -52,9 +58,15 @@
                          carries the sign, so the direction is what to read first. --}}
                     <div class="d-flex align-items-baseline justify-content-between mb-3">
                         <span class="text-secondary">
-                            {{ $payment->direction === App\Models\Payment::DIRECTION_IN
-                                ? __('Money into the till')
-                                : __('Money out of the till') }}
+                            {{-- Section 7: paid from what the supplier holds —
+                                 no money moved, so the till is not mentioned. --}}
+                            @if($payment->payment_method === App\Models\Payment::METHOD_CREDIT)
+                                {{ __('Paid from the credit with the supplier') }}
+                            @else
+                                {{ $payment->direction === App\Models\Payment::DIRECTION_IN
+                                    ? __('Money into the till')
+                                    : __('Money out of the till') }}
+                            @endif
                         </span>
                         <span class="fs-3 fw-semibold money {{ $payment->direction === App\Models\Payment::DIRECTION_IN ? 'text-success' : 'text-danger' }}">
                             {{ $payment->direction === App\Models\Payment::DIRECTION_IN ? '+' : '−' }}{{ money($payment->amount, in: $lens) }}
@@ -77,7 +89,18 @@
                             </dd>
                         @endif
 
-                        @if($party)
+                        {{-- Section 7, *Money the supplier keeps*: against no
+                             purchase — the supplier holds it, or handed it back. --}}
+                        @if($payment->isOnAccount())
+                            <dt class="col-sm-4 text-secondary fw-normal">{{ __('On account') }}</dt>
+                            <dd class="col-sm-8">
+                                {{ $payment->direction === App\Models\Payment::DIRECTION_OUT
+                                    ? __('Kept by the supplier, for the purchases after this')
+                                    : __('Money back from the supplier') }}
+                            </dd>
+                        @endif
+
+                        @if($party && ! $payment->isOnAccount())
                             <dt class="col-sm-4 text-secondary fw-normal">
                                 {{ $party instanceof App\Models\Customer ? __('Customer') : __('Supplier') }}
                             </dt>
@@ -112,7 +135,7 @@
                         @endif
 
                         <dt class="col-sm-4 text-secondary fw-normal">{{ __('Method') }}</dt>
-                        <dd class="col-sm-8">{{ Str::headline($payment->payment_method) }}</dd>
+                        <dd class="col-sm-8">{{ App\Models\Payment::methodName($payment->payment_method) }}</dd>
 
                         <dt class="col-sm-4 text-secondary fw-normal">{{ __('Date') }}</dt>
                         <dd class="col-sm-8" dir="ltr">
@@ -136,7 +159,17 @@
                  A payment is only ever read to answer "and what is still due?"
                  A return has no running balance of its own — it is settled in
                  one movement — so only the two documents that carry one show it. --}}
-            @if($payment->payable)
+            @if($creditHeld !== null)
+                <div class="card">
+                    <div class="card-header">{{ __('The supplier now') }}</div>
+                    <ul class="list-group list-group-flush">
+                        <li class="list-group-item d-flex justify-content-between fw-semibold">
+                            <span>{{ __('Holding for you') }}</span>
+                            <span class="money">{{ money($creditHeld, in: $lens) }}</span>
+                        </li>
+                    </ul>
+                </div>
+            @elseif($payment->payable)
                 <div class="card">
                     <div class="card-header">{{ __('The document now') }}</div>
                     <ul class="list-group list-group-flush">

@@ -2,7 +2,11 @@
 
 namespace Tests;
 
+use App\Models\AccountTransaction;
 use App\Models\Customer;
+use App\Models\Payment;
+use App\Models\Purchase;
+use App\Models\PurchaseReturn;
 use App\Models\StockBatch;
 use App\Models\Supplier;
 use Illuminate\Foundation\Testing\TestCase as BaseTestCase;
@@ -69,12 +73,44 @@ abstract class TestCase extends BaseTestCase
             );
         }
 
+        /*
+         * A supplier may be below zero since 2026-12-18 — Section 7, *Money the
+         * supplier keeps* — but only by what was written down as kept: money
+         * paid on account or kept from a return, less what has come back or
+         * been used. Below that is money that went missing, which is exactly
+         * what this used to catch as "never below zero".
+         */
         if (Schema::hasTable('suppliers')) {
-            $this->assertSame(
-                0,
-                Supplier::where('balance', '<', 0)->count(),
-                'A supplier balance went negative; Section 4 forbids it.'
-            );
+            foreach (Supplier::where('balance', '<', 0)->get() as $supplier) {
+                $this->assertGreaterThanOrEqual(
+                    0,
+                    $supplier->balance + $this->keptOnPurpose($supplier),
+                    "A supplier balance went below zero by more than they were recorded as keeping: #{$supplier->id} at {$supplier->balance}."
+                );
+            }
         }
+    }
+
+    /** What a supplier holds by an explicit record — Section 7, *Money the supplier keeps*. */
+    private function keptOnPurpose(Supplier $supplier): int
+    {
+        $onAccount = Payment::where('payable_type', 'supplier')->where('payable_id', $supplier->id);
+
+        $kept = -(int) AccountTransaction::where('accountable_type', 'supplier')
+            ->where('accountable_id', $supplier->id)
+            ->where('type', AccountTransaction::TYPE_CREDIT)
+            ->whereIn('reference_id', PurchaseReturn::where('supplier_id', $supplier->id)->select('id'))
+            ->where('reference_type', 'purchase_return')
+            ->sum('amount');
+
+        $used = (int) Payment::where('payable_type', 'purchase')
+            ->whereIn('payable_id', Purchase::where('supplier_id', $supplier->id)->select('id'))
+            ->where('payment_method', Payment::METHOD_CREDIT)
+            ->sum('amount');
+
+        return (int) (clone $onAccount)->where('direction', Payment::DIRECTION_OUT)->sum('amount')
+            - (int) (clone $onAccount)->where('direction', Payment::DIRECTION_IN)->sum('amount')
+            + $kept
+            - $used;
     }
 }

@@ -660,6 +660,11 @@ class DollarPurchaseTest extends TestCase
     /**
      * Paid the old way: 24,000 dinars against a 23,360 purchase, posted whole,
      * then given its dollars by the migration as everything written before is.
+     *
+     * ⚠️ And floored the old way. A supplier's balance stopped at zero until
+     * 2026-12-18 (Section 7, *Money the supplier keeps*), so the shops hold
+     * rows that applied only what fitted. The ledger no longer floors a
+     * supplier, so the row is written as it was then: what fitted.
      */
     private function paidTheOldWay(Purchase $purchase, int $amount): Payment
     {
@@ -669,7 +674,7 @@ class DollarPurchaseTest extends TestCase
             );
             app(LedgerService::class)->post(
                 account: $this->supplier->fresh(), type: AccountTransaction::TYPE_PAYMENT,
-                amount: -$amount, reference: $purchase, user: $this->admin,
+                amount: -min($amount, max(0, (int) $this->supplier->fresh()->balance)), reference: $purchase, user: $this->admin,
             );
 
             return $payment;

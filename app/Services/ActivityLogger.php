@@ -81,6 +81,31 @@ class ActivityLogger
     }
 
     /** Convenience for the common case: an action against one model. */
+    /**
+     * What is stored in place of a secret's value — Section 8, "Audit",
+     * 2026-12-18. The entry still says the field changed; never what it was.
+     */
+    public const WITHHELD = '[withheld]';
+
+    /**
+     * A model's previous values with its secrets withheld: every field the
+     * model hides from serialisation (`#[Hidden]` — on a user the password, the
+     * remember token and the authenticator's secret and recovery codes).
+     *
+     * @param  array<string, mixed>  $values
+     * @return array<string, mixed>
+     */
+    public static function withhold(Model $model, array $values): array
+    {
+        foreach ($model->getHidden() as $field) {
+            if (array_key_exists($field, $values)) {
+                $values[$field] = self::WITHHELD;
+            }
+        }
+
+        return $values;
+    }
+
     public function logModel(string $action, Model $model, ?string $description = null, ?array $oldValues = null): ?ActivityLog
     {
         return $this->log(

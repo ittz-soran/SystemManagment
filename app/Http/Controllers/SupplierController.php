@@ -58,6 +58,12 @@ class SupplierController extends Controller
             // above the statement, and one payment over several of them.
             'open' => $open = $receipts->open($supplier),
             'notOnADocument' => $receipts->notOnADocument($supplier, $open),
+            // Section 7, *Money the supplier keeps*: what they are holding for
+            // the shop, and whether this reader may take it back.
+            'held' => $held = $receipts->held($supplier),
+            'moneyBackUrl' => $held > 0 && $request->user()->can('payments.create')
+                ? route('payments.create', ['payable_type' => 'supplier', 'payable_id' => $supplier->id])
+                : null,
             'payUrl' => $request->user()->can('payments.create') && $open->where('takes', true)->isNotEmpty()
                 ? route('suppliers.receipts.create', $supplier)
                 : null,

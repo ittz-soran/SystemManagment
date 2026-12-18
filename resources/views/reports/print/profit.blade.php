@@ -301,7 +301,7 @@
             <tr>
                 <th>{{ __('Date') }}</th>
                 <th>{{ __('Category') }}</th>
-                <th>{{ __('Note') }}</th>
+                <th>{{ __('Title') }}</th>
                 <th class="money">{{ __('Amount') }}</th>
             </tr>
             </thead>
@@ -310,7 +310,16 @@
                 <tr>
                     <td dir="ltr">{{ $expense->expense_date->format(setting('date_format', 'Y-m-d')) }}</td>
                     <td>{{ $expense->category?->name ?? '—' }}</td>
-                    <td>{{ $expense->note }}</td>
+                    {{-- What the money went on, as the expense list shows it: the
+                         title, and the notes under it. It read `note`, which is
+                         not a column, and every month with an expense was an
+                         error page — PROJECT_DOC Section 9, 2026-12-18. --}}
+                    <td>
+                        {{ $expense->title }}
+                        @if($expense->notes)
+                            <div class="small">{{ $expense->notes }}</div>
+                        @endif
+                    </td>
                     <td class="money">{{ money($expense->amount, false) }}</td>
                 </tr>
             @endforeach

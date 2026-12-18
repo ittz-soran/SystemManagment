@@ -9,6 +9,8 @@ use App\Models\Purchase;
 use App\Models\Sale;
 use App\Models\Supplier;
 use App\Models\User;
+use App\Support\DocumentDues;
+use App\Support\SupplierCredit;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Collection;
@@ -47,7 +49,12 @@ class ReceiptService
      */
     public function open(Customer|Supplier $party): Collection
     {
-        return $this->documents($party)->get()
+        $documents = $this->documents($party)->get();
+
+        // What each owes, asked for all of them at once — Section 8b.
+        DocumentDues::load($documents);
+
+        return $documents
             ->map(fn (Sale|Purchase $document) => $this->line($document))
             ->filter(fn (object $line) => $line->due > 0)
             ->values();
@@ -62,7 +69,19 @@ class ReceiptService
      */
     public function notOnADocument(Customer|Supplier $party, Collection $open): int
     {
-        return (int) $party->balance - (int) $open->sum('due');
+        return (int) $party->balance - (int) $open->sum('due') + $this->held($party);
+    }
+
+    /**
+     * What a supplier is holding for the shop (Section 7, *Money the supplier
+     * keeps*) — it takes the balance below what the purchases owe, and is
+     * shown as its own line rather than as a part of the balance no document
+     * holds. Never below zero here: money paid that nothing accounts for is
+     * the health check's to name, not this table's.
+     */
+    public function held(Customer|Supplier $party): int
+    {
+        return $party instanceof Supplier ? max(0, SupplierCredit::held($party)) : 0;
     }
 
     /**
@@ -154,6 +173,23 @@ class ReceiptService
                 throw new RuntimeException(__(':document owes only :due.', [
                     'document' => $document->document_no,
                     'due' => money($due),
+                ]));
+            }
+        }
+
+        /*
+         * Section 7, *Money the supplier keeps*: a customer's ledger stops at
+         * zero, so a receipt past what they owe in all — a return on another
+         * invoice has already taken part off — would be dropped on the floor.
+         * A supplier's does not stop; nothing is lost there.
+         */
+        if ($party instanceof Customer) {
+            $owes = (int) Customer::whereKey($party->id)->lockForUpdate()->value('balance');
+
+            if (array_sum($shares) > $owes) {
+                throw new RuntimeException(__(':customer owes only :balance in all — a return on another invoice has already taken off the rest.', [
+                    'customer' => $party->displayName(),
+                    'balance' => money($owes),
                 ]));
             }
         }

@@ -15,6 +15,7 @@ use App\Models\User;
 use App\Services\AssemblyService;
 use App\Services\BulkDeleteService;
 use App\Services\SaleService;
+use App\Support\DocumentDues;
 use App\Support\DocumentProfit;
 use App\Support\Money;
 use Illuminate\Database\Eloquent\Builder;
@@ -70,6 +71,9 @@ class SaleController extends Controller
             ->orderByDesc('id')
             ->paginate($request->user()->items_per_page)
             ->withQueryString();
+
+        // The Due column, for the whole page at once.
+        DocumentDues::load($sales->getCollection());
 
         // Section 8c: the toggle only appears when something is hidden.
         $archivedCount = (int) Sale::archivedOnly()->count();
@@ -186,7 +190,10 @@ class SaleController extends Controller
 
         // How many are carrying it, which is the difference between one
         // awkward account and a habit.
-        $owing = (clone $filtered)->get()->filter(fn ($row) => $row->amountDue() > 0)->count();
+        // ⚠️ Every document on the list, worked out in bulk — Section 8b,
+        // 2026-12-18. Asked one by one this was three queries per document
+        // the shop ever wrote: 11,752 for one page after six months.
+        $owing = count(array_filter(DocumentDues::dueFor(clone $filtered), fn (int $due) => $due > 0));
 
         return [
             [

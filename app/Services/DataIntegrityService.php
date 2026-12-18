@@ -5,7 +5,10 @@ namespace App\Services;
 use App\Models\Customer;
 use App\Models\DocumentCounter;
 use App\Models\Payment;
+use App\Models\Purchase;
+use App\Models\Sale;
 use App\Models\Supplier;
+use App\Support\DocumentDues;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
 use Throwable;
@@ -89,6 +92,7 @@ final class DataIntegrityService
             'document_totals' => 'documentTotalsMatchTheirLines',
             'return_totals' => 'returnTotalsMatchTheirLines',
             'overpaid' => 'nothingIsOverpaid',
+            'account_documents' => 'accountsAgreeWithTheirDocuments',
             'cash_customer' => 'theCashCustomerOwesNothing',
 
             // ---- Documents: the paperwork ----------------------------------
@@ -655,6 +659,74 @@ final class DataIntegrityService
         );
     }
 
+    /**
+     * Every invoice and purchase puts what it owes on the account and every
+     * payment takes off what it settled, so an account and its documents
+     * agree to the dinar — on his copy, 56 accounts of 57 did.
+     *
+     * The 57th is why this exists — Section 7, *Money the supplier keeps*,
+     * 2026-12-18. A supplier was paid 297,100 more than was owed, the ledger
+     * floored it at zero, and the money left the till and the books with no
+     * trace on any screen. A supplier may now hold the shop's money, kept from
+     * a payment or a return, which takes the account BELOW what the purchases
+     * owe — never above. Above is money paid that nothing accounts for.
+     *
+     * A customer can hold nothing (Section 7, Refunds), so theirs must agree.
+     */
+    private function accountsAgreeWithTheirDocuments(): array
+    {
+        $failures = [];
+        $examined = 0;
+
+        foreach ([
+            [Supplier::class, Purchase::class, 'supplier_id', 'suppliers.show'],
+            [Customer::class, Sale::class, 'customer_id', 'customers.show'],
+        ] as [$party, $document, $column, $route]) {
+            $owed = [];
+            $belongsTo = $document::query()->pluck($column, 'id');
+
+            foreach (DocumentDues::dueFor($document::query()) as $id => $due) {
+                $owner = (int) $belongsTo[$id];
+                $owed[$owner] = ($owed[$owner] ?? 0) + $due;
+            }
+
+            foreach ($party::withoutGlobalScopes()->select('id', 'name', 'balance')->orderBy('id')->cursor() as $account) {
+                $examined++;
+                $documents = $owed[$account->id] ?? 0;
+                $balance = (int) $account->balance;
+
+                // A supplier holding credit sits below its documents; only a
+                // supplier ABOVE them, or a customer anywhere else, is wrong.
+                $wrong = $party === Supplier::class ? $balance > $documents : $balance !== $documents;
+
+                if (! $wrong) {
+                    continue;
+                }
+
+                $failures[] = [
+                    'what' => $account->name,
+                    'says' => $party === Supplier::class
+                        ? __(':amount was paid that its purchases do not account for — not owed, not handed back, not kept', [
+                            'amount' => money($balance - $documents),
+                        ])
+                        : __('its invoices say :documents, its account says :balance', [
+                            'documents' => money($documents),
+                            'balance' => money($balance),
+                        ]),
+                    'url' => route($route, $account->id),
+                ];
+            }
+        }
+
+        return $this->result(
+            key: 'account_documents',
+            because: __('Each document puts on the account what it owes, and each payment takes off what it settled, so the two agree. A supplier may also be holding money of yours, which sits the account below its purchases and never above. Anything else is money that moved with nothing saying where it went: record the payment back, or what the supplier kept.'),
+            examined: $examined,
+            failures: $failures,
+            kind: self::SERIOUS,
+        );
+    }
+
     /** Section 4: the Cash Customer "must always be paid in full (no loan)." */
     private function theCashCustomerOwesNothing(): array
     {
@@ -901,6 +973,8 @@ final class DataIntegrityService
             ['payments', 'payable_type', 'payable_id', [
                 'sale' => 'sales', 'purchase' => 'purchases',
                 'sale_return' => 'sale_returns', 'purchase_return' => 'purchase_returns',
+                // Money on account — Section 7, *Money the supplier keeps*.
+                'supplier' => 'suppliers',
             ], __('a payment')],
 
             ['account_transactions', 'accountable_type', 'accountable_id', [
@@ -996,6 +1070,7 @@ final class DataIntegrityService
             'document_totals' => [__('Money'), __('Every invoice and purchase adds up to its own lines')],
             'return_totals' => [__('Money'), __('Every return adds up to what was actually sent back')],
             'overpaid' => [__('Money'), __('Nothing has been paid for more than it came to')],
+            'account_documents' => [__('Money'), __('Every account agrees with its documents')],
             'cash_customer' => [__('Money'), __('The walk-in customer owes nothing')],
             'duplicate_numbers' => [__('Documents'), __('No document number is used twice')],
             'counters' => [__('Documents'), __('The next document number is ahead of every one already used')],

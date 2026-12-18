@@ -89,7 +89,7 @@
                                          previous version. --}}
                                     <details class="small text-secondary mt-1">
                                         <summary>{{ __('Previous values') }}</summary>
-                                        <pre class="small mb-0 mt-1" dir="ltr">{{ json_encode($log->old_values, JSON_PRETTY_PRINT | JSON_UNESCAPED_UNICODE) }}</pre>
+                                        <pre class="small mb-0 mt-1" dir="ltr">{{ json_encode($log->shownOldValues(), JSON_PRETTY_PRINT | JSON_UNESCAPED_UNICODE) }}</pre>
                                     </details>
                                 @endif
                             </td>

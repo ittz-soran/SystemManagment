@@ -63,6 +63,11 @@ class Sale extends Model
 
     public function amountPaid(): int
     {
+        // Worked out for the whole list at once — DocumentDues.
+        if (($remembered = $this->rememberedPaid()) !== null) {
+            return $remembered;
+        }
+
         // What has actually been paid on this document: money in settles it,
         // and money the other way is money handed back — change across the
         // counter when the cart is edited down. Netted, or a document could

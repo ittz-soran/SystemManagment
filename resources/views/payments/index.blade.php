@@ -58,8 +58,8 @@
                 <label for="method" class="form-label small">{{ __('Method') }}</label>
                 <select id="method" name="method" class="form-select form-select-sm">
                     <option value="">{{ __('All') }}</option>
-                    @foreach(['cash' => __('Cash'), 'bank' => __('Bank'), 'transfer' => __('Transfer')] as $value => $label)
-                        <option value="{{ $value }}" @selected(request('method') === $value)>{{ $label }}</option>
+                    @foreach([...App\Models\Payment::MONEY_METHODS, App\Models\Payment::METHOD_CREDIT] as $value)
+                        <option value="{{ $value }}" @selected(request('method') === $value)>{{ App\Models\Payment::methodName($value) }}</option>
                     @endforeach
                 </select>
             </div>
@@ -116,7 +116,7 @@
                                                  :type="$payment->payable_type"
                                                  :id="$payment->payable_id" />
                             </td>
-                            <td data-label="{{ __('Method') }}">{{ Str::headline($payment->payment_method) }}</td>
+                            <td data-label="{{ __('Method') }}">{{ App\Models\Payment::methodName($payment->payment_method) }}</td>
                             <td class="small text-secondary" data-label="{{ __('By') }}">{{ $payment->user->name }}</td>
                             <td class="money fw-semibold {{ $payment->direction === 'in' ? 'text-success' : 'text-danger' }}" data-label="{{ __('Amount') }}">
                                 {{ $payment->direction === 'in' ? '+' : '−' }}{{ money($payment->amount, in: $lens) }}

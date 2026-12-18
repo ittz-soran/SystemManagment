@@ -359,8 +359,8 @@ The real stock is `SUM(stock_batches.quantity_remaining)`. The column exists onl
 - Scanning in the sale/purchase cart searches `barcode` first, then `sku`, then name.
 
 **suppliers** — id, name, phone, address, balance, timestamps
-> `balance` positive = the shop owes the supplier. **Negative is NOT allowed** — it floors at zero, mirroring customers.
-> If a return exceeds what you still owe (e.g. the purchase was already paid), the balance clears to zero and the remainder is **cash received back from the supplier** — a `payments` row with `direction = in` against the purchase return. This answers old open question 2.
+> `balance` positive = the shop owes the supplier. ~~Negative is NOT allowed~~ — **reversed 2026-12-18**: negative means the supplier is holding the shop's money, and it is never floored. See "Money the supplier keeps" in Section 7.
+> If a return exceeds what you still owe (e.g. the purchase was already paid), the balance clears to zero and the remainder is **cash received back from the supplier** — a `payments` row with `direction = in` against the purchase return. This answers old open question 2. *(Since 2026-12-18 the return screen asks instead: cash back, or the supplier keeps it as credit — Section 7.)*
 
 **customers** — id, name, phone, address, balance, **is_system**, **type** (`normal` / `government` — Soran, 2026-10-20, Section 9), timestamps
 > `balance` positive = the customer owes the shop. **Negative is NOT allowed** — it floors at zero. See "Refunds" in Section 7.
@@ -815,6 +815,80 @@ If the customer owed nothing at all, the whole refund is cash.
 
 > The alternative — letting the balance go negative as store credit — is rejected. Real cash goes back to the customer, and the books should say so.
 
+### Money the supplier keeps — Soran, 2026-12-18
+
+**The problem, found on his own data.** One supplier was billed 2,384,930, sent 697,000 back and was paid 1,985,030 — 297,100 more than was owed. The ledger floored that payment at zero, so the 297,100 left the till and then left the books: no payment back, no credit, nothing on any screen. `PUR-00059` showed −297,100 still owed and the supplier showed 0.
+
+Asked what should happen, Soran:
+
+> *"بۆ ئەم حاڵەتە پارەکەی گەڕاندەوە، بۆ ئەو حاڵەتانی وەک ئەمن سیستەمەکە بڵێت ئایا پارەگەی دەگەڕێتەوە یان لای خۆی هەڵیگرتوە واتە لە حسابی دابینکەر بە سالب دەبێت بۆ کڕینەکان دوای ئەوە"*
+>
+> — this time the supplier gave the money back. For cases like this, the system should ask whether the money comes back or the supplier keeps it, which means the supplier's account goes negative, for the purchases after that.
+
+A return to the supplier asks the same question (*"بەڵێ، هەمان پرسیار"*), and the credit is used **by hand** (*"بە دەست"*), never automatically.
+
+**So Section 4's "negative is NOT allowed" is reversed for suppliers.** Customers are unchanged: Refunds, above, stands.
+
+1. **A supplier's balance is never floored.** Below zero means the supplier is holding the shop's money. `LedgerService::post` floors customers only; every supplier posting applies in full, so nothing can be dropped on the way.
+2. **Credit held = what the supplier's purchases still owe − the balance.** "What they owe" is each live purchase's own `amountDue()`, negatives included (Section 8b's bulk figure). The credit is worked out, never stored, so it cannot drift from the records it comes from.
+   - It is **0** in a shop that never used this — measured on his copy: 35 of 36 suppliers and all 21 customers agree to the dinar.
+   - It is **positive** when the supplier holds money.
+   - It is **negative** when money was paid that nothing accounts for. That is supplier #27, and the health check names it.
+3. **Paying a purchase more than it owes asks.** The payment screen shows the question as soon as the amount passes what is owed:
+   - **"They give the rest back now"** → only what was owed is recorded.
+   - **"They keep it"** → what was owed goes on the purchase, and the rest becomes a **payment on account**: a `payments` row whose payable is the **supplier**, direction `out`, in the method chosen. The ledger takes `−rest`, referencing that payment.
+   - A save above what is owed, with neither answer, is refused. A purchase that owes nothing makes all of it "the rest".
+   - A purchase owed in dollars cannot be overpaid at all (Section 6 already refuses), so it never asks.
+4. **A return to the supplier that goes past what is owed asks the same.**
+   - **What it can come off** is what the supplier's purchases still owe, no longer the balance. With credit held, the balance is lower than what the purchases owe, and a return on a purchase that still owes must come off that purchase, not come back as cash.
+   - **"Cash back"** is today's rule, and the default for the two flows with no screen to ask on (goods back and swaps).
+   - **"They keep it"** writes the part beyond as a ledger row of type **`credit`**, referencing the return. It is not a credit to the purchase: `creditedByReturns()` reads the return's `return` rows only.
+5. **Using the credit, by hand.** A purchase's payment screen offers the method **"Credit with the supplier"**, only while the supplier holds some. It takes up to what the purchase owes or the credit, whichever is less.
+   - It is a `payments` row with `payment_method = credit`, direction `out`, and **no ledger posting**: the balance already counted that money when it left the till.
+   - It is **never cash**. The till, the day's totals and the cash reports leave it out.
+6. **Money back, later.** The supplier's page offers "Money back from the supplier" while credit is held: a payment on account, direction `in`, at most the credit, ledger `+amount`.
+7. **Undoing.** Anything that would take the credit below zero is refused, because the credit has been used: deleting or lowering a payment on account, or deleting a return that kept credit. A supplier already below zero (history) may still do anything that does not take them further below.
+8. **Customers get no credit (Section 7).** Their side of the same hole is closed by refusing what would fall through:
+   - a payment on an invoice above what that invoice owes (hand back change instead);
+   - a payment, or a receipt, above what the customer owes in all, when a return on another invoice has already taken part of it.
+9. **Edits.** Raising a payment past what its document owes is refused on both sides. A credit payment stays a credit payment, and a cash one cannot become one: they move the ledger differently, and an edit is not the place to change which.
+10. **Health check:** *every account matches its documents*. For a customer, documents = balance. For a supplier, documents − balance ≥ 0.
+
+**Schema** (one migration, enums widened, MariaDB refuses any other word):
+- `payments.payable_type` gains `supplier`;
+- `payments.payment_method` gains `credit`;
+- `account_transactions.type` gains `credit`.
+
+**His 297,100** is recorded the way it happened: money **in** on `PUR-00059`.
+- **What the numbers say happened.** `PRT-00006` sent back 697,000 against `PUR-00059`, which still owed 399,900. The return came off the account (the supplier was owed on other purchases), and `PUR-00059` was left 297,100 overpaid. Then `PUR-00070` (697,000) was paid in full, the account ran past zero, and the floor dropped the 297,100 from that payment.
+- `PUR-00059` is owed in dollars, and a dollar purchase's payment screen takes money **out** only (Section 6: money back goes through a return). So **a dollar purchase that is overpaid also takes money back**: in dinars, at most what it is overpaid by. The row carries its dollars at the purchase's own rate, or the purchase would stay overpaid in dollars.
+- Money in on a purchase moves the till and not the ledger (`PaymentService::settlingAccount`), and the ledger already lost those 297,100. So the purchase lands on 0 owed, the supplier on 0, and the check goes green — verified on his copy.
+
+**Built 2026-12-18**:
+- **Schema** (migration `000067`): the three enums, and `suppliers.balance` and `account_transactions.balance_after` made signed. MariaDB found that last one: both were UNSIGNED, the floor written into the schema, and the first payment a supplier kept answered *1264 Out of range*. SQLite has no unsigned types and passed it.
+- `LedgerService::post` floors customers only. `App\Support\SupplierCredit` works out what a supplier holds and refuses any undoing that would take it below zero.
+- **Payments**:
+  - `PaymentController::take()` asks about a purchase paid past what it owes, and records the rest on account with `PaymentService::recordOnAccount()`.
+  - It refuses a customer's money past the invoice or the account.
+  - It pays a purchase from credit with method `credit`, which posts nothing.
+  - Money back on account is capped at what is held. An overpaid dollar purchase takes money back in dinars, with its dollars.
+  - Corrections refuse what the screen would refuse, and a receipt refuses past what the customer owes in all.
+- **Returns**: what a return can come off is what the purchases owe (`SupplierCredit::owedOnPurchases`). Past it, the form asks. The kept part is a `credit` ledger row, and both credited-by-returns readers leave it out.
+- **Screens**:
+  - the question on the payment form and the return form, shown when it applies and required when shown;
+  - the credit option and "money back" form;
+  - the supplier page saying "The supplier owes the shop" and what they hold, with a held line in the still-owed table;
+  - money back marked as such on the purchase.
+- **Never cash**: payment method names are translated wherever a payment is listed. A credit payment is left out of the day's totals, the cash report and the payments list's totals.
+- **Health check**: the eighteenth check, *every account agrees with its documents* (the panel's `data:check --json` now reports 18).
+- **Tests**: the teardown assertion "no supplier below zero" became "no supplier below zero by more than recorded as kept". Two dollar tests write their old rows floored, as they were then.
+- `SupplierCreditTest`, 28 tests. 30 guards were sabotaged and all were caught. At first the orphan-link guard was not, until a test removed the supplier under a payment on account.
+- **His copy, on MariaDB**:
+  - before: 17 of 18 checks agree, and the eighteenth names one supplier, 297,100;
+  - money back recorded on `PUR-00059` in the browser: due 0 in dinars and in dollars, supplier 0, all 18 agree.
+- Driven in Chromium in Kurdish: the question appears past the due, a save without an answer is stopped, kept → the supplier page shows 246,000 held, paid from credit by hand → held 0, and the return form asks once the credit passes what is owed. No console errors.
+- Related tests on MariaDB: 265, green. Suite: 1,791 tests, 3 skipped as before.
+
 ### Purchase return when the purchase had a discount
 
 **Default: credit the full typed unit price. The discount share is optional.**
@@ -935,8 +1009,49 @@ Delete the dependent record first (if it's within its own 24h), and the parent u
 ### Closed periods
 `settings.books_closed_before` (date). Nothing dated before it can be created, edited, or deleted. Once a month's profit has been reviewed, freeze it.
 
+> **A payment on its own was the exception — found in the pre-sale review, 2026-12-18.** Editing and deleting a payment checked the date, and so did a receipt over several invoices, but *recording* one from a document's payment screen did not: a payment typed with last month's date went into a closed month. Every way that screen records money now refuses a closed date first — in dinars, in dollars, and money back.
+>
+> **Built 2026-12-18**, together with the screen opened without a document (Section 9, Payments):
+> - `PaymentController::refuseAClosedDate()` is called first by every way the payment screen records money: in dinars, in dollars, and money back on an overpaid dollar purchase.
+> - `create()` sends a screen with no document, or a kind it cannot pay, back to the payments list with a sentence. A document that is named and missing is still a 404.
+> - `PaymentScreenGuardsTest`, 7 tests, written first and seen failing on the old code (a 500 twice, and three closed-month payments taken). Five guards were sabotaged and all were caught.
+> - The third small fault in the review — the notification bell writing "Updated User" into the activity log — went with the activity-log fix (Section 8, Audit, `User::QUIET`).
+> - Related tests also run on MariaDB. Suite: 1,798 tests, 3 skipped as before.
+
 ### Audit
 Every edit writes an `activity_logs` row with before/after in the description and the full previous version in `old_values` JSON.
+
+**Except a secret, and except nothing at all — found 2026-12-15, fixed 2026-12-18** (Soran: *"Start problem 3"*). The review read Soran's own log. "The full previous version" of a user was taken literally, and for a user that includes:
+- the old **password hash**;
+- the **authenticator secret**;
+- the **authenticator recovery codes**, in plain text, because the model decrypts them before the observer copies them;
+- the **remember-me token**.
+
+The log page shows `old_values` under *Previous values*. In his shop only he can open it. In a shop he sells to, a manager given the log could read the owner's recovery codes and walk past the authenticator, and every backup carries them.
+
+The rule now:
+
+- **A field the model hides is a secret** (`User`'s `#[Hidden]`: password, remember token, authenticator secret and recovery codes). The log records *that* it changed and never what it was: its value is stored as `[withheld]`. The history card already says "••• → changed".
+- **A save that changes nothing anybody did is not logged.** Of his 613 "Updated User" entries, 567 were:
+  - his own preference switches: dollars or dinars 211, language 143, theme 66;
+  - opening the notification bell: 87;
+  - the remember-me token turning over: 60.
+
+  A user's own preferences (`display_currency`, `language`, `theme`, `items_per_page`, `date_language`, `clock_24_hour`, `adhkar_*`, `notify_tiers`), the bell's place (`notifications_seen_id`) and the token are now noise on a user, like `balance` on a customer. A save that also changes something real is still logged.
+- **What is already there is cleaned** by migration `000066`:
+  - a secret in an old entry becomes `[withheld]`;
+  - an entry that held nothing but noise is removed, because it never said anything.
+- ⚠️ **Backups taken before this still hold the old values.** The codes in them stay readable until each owner regenerates their recovery codes, so the update notes say to.
+
+**Built 2026-12-18**:
+- `ActivityLogger::withhold()` replaces every hidden field's value with `ActivityLogger::WITHHELD`. The observer runs it on every edit, and `User::QUIET` joins its per-model noise list.
+- The log page reads `ActivityLog::shownOldValues()`, which withholds a user's secrets even in an entry written before this, such as one in a restored backup. The history card treats every hidden field as a secret, not just the password and the token.
+- Migration `000066`, run on a copy of Soran's real backup:
+  - "Updated User" went from 614 entries to 41;
+  - 0 password hashes, 0 recovery codes and 0 remember tokens are left;
+  - the 7 real security changes are kept, reading `[withheld]`.
+- `ActivityLogSecretsTest`, 6 tests. Seven guards were sabotaged and all were caught. At first the bell's guard was not: in an empty test shop, opening the bell moved nothing, so the test now puts an entry in the log first and checks that the bell's place really moved.
+- Related tests also run on MariaDB. Suite: 1,763 tests, 3 skipped as before.
 
 ### A deleted document's lines outlived it — Soran, 2026-09-29
 
@@ -1487,6 +1602,35 @@ The FIFO query runs on every sale line, so it must be indexed:
 | `products` | unique `(sku)` · unique `(barcode)` · `(category_id)` |
 | `activity_logs` | `(user_id, created_at)` · `(module, record_id)` |
 
+### What a list of documents still owes — in bulk, 2026-12-18
+
+Found by the review before selling (Soran, 2026-12-15: *"I want start selling this system, can check full system"*), fixed first at his word, 2026-12-18: *"lets start fix 5 problem first 1"*.
+
+**The problem.** `amountDue()` is three queries: money in, money out, and what returns took off. Every list asked it once per document, and two asked it of *every document the shop ever wrote*: Sales history and Purchase history, to count the ones still owing for the strip at the top. Measured on a test shop with six months of trading (3,859 sales):
+
+| Page | Queries | Time |
+|---|---|---|
+| Printed sales report, six months | 27,021 | 7.2 s |
+| Sales history, any page | 11,752 | 1.7 s |
+| Customer debts report | 11,602 | 1.7 s |
+
+Soran's own shop, 154 sales in, was already at 631 for Sales history. It grows with every sale ever made, so on shared hosting a busy shop's lists would time out within a year or two.
+
+**The rule now.** A page that shows what several documents owe works it out for all of them at once: one grouped query for the payments, one for what returns took off, whatever the number of documents. `App\Support\DocumentDues` does it, and loads the answers onto the documents, so `amountDue()`, `amountPaid()` and `creditedByReturns()` read them without asking again. Pages that show one document, and everything that writes, still ask the database directly.
+
+⚠️ **This is a second way of working out the most delicate figure in the system**, which `AgedDebtService` refused to write for exactly that reason (see its comment: the return credit is the *applied* figure, not the return's total, and that was a bug once). So it is held to the first: `DocumentDuesTest` builds every case that has ever been wrong — part payments, change handed back, a return credited to the balance, a return paid out in cash, deleted payments and returns, dollar purchases with a rate difference — and asserts the bulk figure equals the document's own, one by one. If the two ever disagree, that test says which document and which term.
+
+**Built 2026-12-18**:
+- `DocumentDues::load()` puts the figures on a list's documents. `DocumentDues::dueFor()` answers "how many are still owing" for a whole filtered list without loading it. The documents keep them in `CreditedByReturns`.
+- Used by Sales history, Purchase history, both debt reports, the printed sales and purchases reports, and the customer and supplier pages with their *Receive a payment* forms. `AgedDebtService` no longer eager-loads payments and returns, which never helped: `amountDue()` queries rather than reading them.
+- After, on the six-month test shop:
+  - Sales history: 29 queries, 0.2 s.
+  - Customer debts report: 25 queries, 0.14 s.
+  - Printed sales report: 10 queries. Its remaining 3 s is drawing 3,859 invoices with their lines.
+- **Every page is byte-for-byte what it was**: 17 pages on the test shop and 19 on Soran's real backup (on MariaDB) were saved before the change and compared after.
+- `DocumentDuesTest`, 3 tests. Eleven guards were sabotaged and all were caught. The first try at the "return total instead of the applied credit" sabotage changed nothing, because it added a ledger type that never occurs; rewritten as the real mistake, it was caught on the invoice paid back in cash.
+- Run on MariaDB as well. Suite: 1,756 tests, 3 skipped as before.
+
 ### Backups
 Financial records are the shop's only proof of who owes what.
 - **Nightly `mysqldump`** on a cron schedule, kept **off the machine running the app** — a dead disk should not take both.
@@ -1637,6 +1781,7 @@ Rules:
 - [x] **Sale Return** — partial or full, per line
 - [x] **Purchase Return** — partial or full, per line, editable credit
 - [x] **Payments** — record money in or out against a specific sale or purchase: a customer paying an invoice (`in`), paying a supplier (`out`), a cash refund to a customer (`out`), or cash back from a supplier (`in`)
+  - *2026-12-18, the pre-sale review:* the payment screen is always opened from its document, by the document's **Record payment** button. Opened with none behind it — a typed address, an old bookmark — it answered with an error page. It now goes back to the payments list and says where a payment is recorded from. A document that is not there is still a plain *not found*.
 - [x] **Expenses** — CRUD against a managed category list
 - [x] **Expense Categories** — CRUD, admin only; deactivate rather than delete
 - [x] **Stock Adjustments** — manual +/− with reason (damage, theft, miscount, fixing a locked document). Decreases consume FIFO batches; increases create a batch with an entered cost. **Without this, any mistake older than 24h is uncorrectable.**
@@ -2465,6 +2610,8 @@ Six sections, several pages, nothing summarised away:
 ⚠️ **The swap is the one figure that belongs to no line**, and the sheet says so in words at the foot of section 5. The invoice was never touched, so no line can carry it — the shop-wide cost is the lines plus the swap, and that sentence is the whole reconciliation between the deepest level of the sheet and its top.
 
 ⚠️ **One query per figure, never one per product.** A shop with two thousand products asking `TradeProfit` two thousand times would time out before it printed anything.
+
+⚠️ **It could not be printed for any month with an expense — found 2026-12-15, fixed 2026-12-18** (Soran: *"Start problem 2"*). Section 6 read `$expense->note`; the column is `notes`, and the model is strict, so every period with an expense ended in an error page. On Soran's own backup that was every month from August to November. It had been so since the sheet was built on 2026-09-25: its tests only ever opened periods with no expenses. Each expense now shows as it does on the expense list: its **title**, what the money went on, with the notes under it when there are any. A test prints a period with an expense in it.
 
 #### The FIFO audit — `reports.fifo`
 
@@ -3729,6 +3876,6 @@ What remains needs a real server rather than more code:
 - **The permission catalogue is derived, not specified.** Section 4 gives the default set and a few examples; the ~55 keys now in `PermissionSeeder::CATALOGUE` were generated from the Section 9 page list. Since it governs who can do what, it is worth reading once.
 - **Public registration was removed.** Breeze ships a `/register` route; Section 9 makes user creation admin-only, so leaving it would have let anyone reaching the shop's URL create an account. New staff are added at `/users`. Password reset also needs a real mail driver configured before it works — until then, an admin resets a password from the Users screen.
 
-Resolved during design: negative customer balance (not allowed → cash refund) · negative supplier balance (not allowed → cash back) · roles (admin + user with per-user permissions) · walk-ins (Cash Customer) · editing rights (permission-based) · cash/till tracking (not included) · expense categories (managed list) · full returns (status `returned`, never voided).
+Resolved during design: negative customer balance (not allowed → cash refund) · negative supplier balance (not allowed → cash back; **reversed 2026-12-18** — Section 7, *Money the supplier keeps*) · roles (admin + user with per-user permissions) · walk-ins (Cash Customer) · editing rights (permission-based) · cash/till tracking (not included) · expense categories (managed list) · full returns (status `returned`, never voided).
 
 Add new questions here as they come up during the build.

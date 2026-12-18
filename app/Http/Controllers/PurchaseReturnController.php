@@ -7,11 +7,13 @@ use App\Models\Purchase;
 use App\Models\PurchaseReturn;
 use App\Models\PurchaseReturnItem;
 use App\Services\PurchaseReturnService;
+use App\Support\SupplierCredit;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Collection;
+use Illuminate\Validation\Rule;
 use Illuminate\View\View;
 use RuntimeException;
 
@@ -101,6 +103,10 @@ class PurchaseReturnController extends Controller
             'lens' => $request->user()->lens(),
             'purchase' => $purchase,
 
+            // Section 7, *Money the supplier keeps*: what a return can come off
+            // is what the supplier's purchases still owe, not the balance.
+            'owedOnPurchases' => SupplierCredit::owedOnPurchases($purchase->supplier),
+
             // Section 7: the calculated discount share is shown beside the credit
             // as a hint and a one-click way to apply it. It is NOT the default —
             // purchase_return_items.discount_share defaults to 0.
@@ -130,6 +136,11 @@ class PurchaseReturnController extends Controller
             // credits are normal, so the unit price is editable per return.
             'lines.*.unit_price' => ['nullable', 'integer', 'min:0'],
             'lines.*.discount_share' => ['nullable', 'integer', 'min:0'],
+            // Section 7, *Money the supplier keeps*: when the credit goes past
+            // what the purchases owe, cash back or kept. Absent means cash
+            // back — the rule before the question, and what a screen that
+            // never asks (goods back, a swap) still means.
+            'the_rest' => ['nullable', Rule::in(['back', 'keep'])],
         ]);
 
         try {
@@ -140,6 +151,7 @@ class PurchaseReturnController extends Controller
                 returnDate: Carbon::parse($data['return_date']),
                 reason: $data['reason'] ?? null,
                 paymentMethod: $data['payment_method'],
+                supplierKeepsTheRest: ($data['the_rest'] ?? 'back') === 'keep',
             );
         } catch (RuntimeException $e) {
             return back()->withInput()->with('error', problem($e));

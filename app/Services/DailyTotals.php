@@ -177,11 +177,11 @@ class DailyTotals
     public function cash(Carbon $from, Carbon $to): array
     {
         $in = $this->sum(
-            Payment::where('direction', Payment::DIRECTION_IN), 'paid_at', 'amount', $from, $to
+            Payment::movedMoney()->where('direction', Payment::DIRECTION_IN), 'paid_at', 'amount', $from, $to
         );
 
         $out = $this->sum(
-            Payment::where('direction', Payment::DIRECTION_OUT), 'paid_at', 'amount', $from, $to
+            Payment::movedMoney()->where('direction', Payment::DIRECTION_OUT), 'paid_at', 'amount', $from, $to
         );
 
         $moneyIn = [];

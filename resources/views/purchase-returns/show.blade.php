@@ -150,7 +150,7 @@
                                     <span class="d-block small">
                                         <x-document-link :document="$payment" :kind="false" />
                                     </span>
-                                    <span class="small text-secondary">{{ Str::headline($payment->payment_method) }}</span>
+                                    <span class="small text-secondary">{{ App\Models\Payment::methodName($payment->payment_method) }}</span>
                                 </span>
                                 <span class="money text-success">+{{ money($payment->amount, false, $lens) }}</span>
                             </li>

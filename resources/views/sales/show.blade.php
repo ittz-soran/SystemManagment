@@ -159,7 +159,7 @@
                                     </span>
                                     <span class="small text-secondary">
                                         {{ $payment->paid_at->format(setting('date_format', 'Y-m-d')) }}
-                                        · {{ Str::headline($payment->payment_method) }}
+                                        · {{ App\Models\Payment::methodName($payment->payment_method) }}
                                     </span>
                                 </span>
                                 <span class="money {{ $payment->direction === 'in' ? 'text-success' : 'text-danger' }}">

@@ -142,6 +142,12 @@ class Purchase extends Model
      */
     public function amountPaid(?Payment $except = null): int
     {
+        // Worked out for the whole list at once — DocumentDues. Never when a
+        // payment is being left out: that is somebody about to change one.
+        if ($except === null && ($remembered = $this->rememberedPaid()) !== null) {
+            return $remembered;
+        }
+
         // What has actually been paid on this document: money out settles it,
         // and money the other way is money handed back — change across the
         // counter when the cart is edited down. Netted, or a document could
