@@ -4,6 +4,7 @@ namespace Tests\Feature;
 
 use App\Models\Category;
 use App\Models\Customer;
+use App\Models\ExpenseCategory;
 use App\Models\Product;
 use App\Models\Supplier;
 use App\Models\Swap;
@@ -243,6 +244,36 @@ class ProfitBreakdownTest extends TestCase
             ->assertSee('PS5 slim')
             ->assertSee('Accessories')
             ->assertSee('Consoles');
+    }
+
+    /**
+     * ⚠️ Found 2026-12-15 on Soran's own backup: the sheet read an expense's
+     * `note`, the column is `notes`, the model is strict, and every month with
+     * an expense — all of his, August to November — was an error page. The
+     * month above has no expense in it, so no test here had ever printed one.
+     */
+    public function test_a_month_with_an_expense_prints_it(): void
+    {
+        [$from, $to] = $this->window();
+
+        $this->actingAs($this->user())->post(route('expenses.store'), [
+            'title' => 'Shop rent',
+            'expense_category_id' => ExpenseCategory::query()->value('id'),
+            'amount' => '750000',
+            'expense_date' => today()->toDateString(),
+            'notes' => 'October, paid to the landlord',
+        ])->assertSessionHasNoErrors();
+
+        $page = $this->actingAs($this->user())
+            ->get(route('reports.profit', ['from' => $from->toDateString(), 'to' => $to->toDateString()]))
+            ->assertOk()
+            ->getContent();
+
+        // Read in the expenses table itself, not anywhere on the sheet.
+        $section = substr($page, (int) strpos($page, 'What came off the profit'));
+        $this->assertStringContainsString('Shop rent', $section, 'the title says what the money went on');
+        $this->assertStringContainsString('October, paid to the landlord', $section);
+        $this->assertStringContainsString('750,000', $section);
     }
 
     /** The invoice lines can be left off for a shop with a long month. */

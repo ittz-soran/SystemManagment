@@ -2495,6 +2495,8 @@ Six sections, several pages, nothing summarised away:
 
 ⚠️ **One query per figure, never one per product.** A shop with two thousand products asking `TradeProfit` two thousand times would time out before it printed anything.
 
+⚠️ **It could not be printed for any month with an expense — found 2026-12-15, fixed 2026-12-18** (Soran: *"Start problem 2"*). Section 6 read `$expense->note`; the column is `notes`, and the model is strict, so every period with an expense ended in an error page. On Soran's own backup that was every month from August to November. It had been so since the sheet was built on 2026-09-25: its tests only ever opened periods with no expenses. Each expense now shows as it does on the expense list: its **title**, what the money went on, with the notes under it when there are any. A test prints a period with an expense in it.
+
 #### The FIFO audit — `reports.fifo`
 
 ⚠️ **This is the audit for a fault that leaves every screen agreeing.** When MySQL was rewriting `received_at`, FIFO became "least recently touched first" and sales took the wrong layer — and afterwards *nothing disagrees*. The movement says what it cost, the report sums the movements, the product page reads the same rows. `AccountingAgreesTest` cannot see it, because there is no disagreement to see. Only replaying the history in date order can.
