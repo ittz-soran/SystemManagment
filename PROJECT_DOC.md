@@ -938,6 +938,38 @@ Delete the dependent record first (if it's within its own 24h), and the parent u
 ### Audit
 Every edit writes an `activity_logs` row with before/after in the description and the full previous version in `old_values` JSON.
 
+**Except a secret, and except nothing at all — found 2026-12-15, fixed 2026-12-18** (Soran: *"Start problem 3"*). The review read Soran's own log. "The full previous version" of a user was taken literally, and for a user that includes:
+- the old **password hash**;
+- the **authenticator secret**;
+- the **authenticator recovery codes**, in plain text, because the model decrypts them before the observer copies them;
+- the **remember-me token**.
+
+The log page shows `old_values` under *Previous values*. In his shop only he can open it. In a shop he sells to, a manager given the log could read the owner's recovery codes and walk past the authenticator, and every backup carries them.
+
+The rule now:
+
+- **A field the model hides is a secret** (`User`'s `#[Hidden]`: password, remember token, authenticator secret and recovery codes). The log records *that* it changed and never what it was: its value is stored as `[withheld]`. The history card already says "••• → changed".
+- **A save that changes nothing anybody did is not logged.** Of his 613 "Updated User" entries, 567 were:
+  - his own preference switches: dollars or dinars 211, language 143, theme 66;
+  - opening the notification bell: 87;
+  - the remember-me token turning over: 60.
+
+  A user's own preferences (`display_currency`, `language`, `theme`, `items_per_page`, `date_language`, `clock_24_hour`, `adhkar_*`, `notify_tiers`), the bell's place (`notifications_seen_id`) and the token are now noise on a user, like `balance` on a customer. A save that also changes something real is still logged.
+- **What is already there is cleaned** by migration `000066`:
+  - a secret in an old entry becomes `[withheld]`;
+  - an entry that held nothing but noise is removed, because it never said anything.
+- ⚠️ **Backups taken before this still hold the old values.** The codes in them stay readable until each owner regenerates their recovery codes, so the update notes say to.
+
+**Built 2026-12-18**:
+- `ActivityLogger::withhold()` replaces every hidden field's value with `ActivityLogger::WITHHELD`. The observer runs it on every edit, and `User::QUIET` joins its per-model noise list.
+- The log page reads `ActivityLog::shownOldValues()`, which withholds a user's secrets even in an entry written before this, such as one in a restored backup. The history card treats every hidden field as a secret, not just the password and the token.
+- Migration `000066`, run on a copy of Soran's real backup:
+  - "Updated User" went from 614 entries to 41;
+  - 0 password hashes, 0 recovery codes and 0 remember tokens are left;
+  - the 7 real security changes are kept, reading `[withheld]`.
+- `ActivityLogSecretsTest`, 6 tests. Seven guards were sabotaged and all were caught. At first the bell's guard was not: in an empty test shop, opening the bell moved nothing, so the test now puts an entry in the log first and checks that the bell's place really moved.
+- Related tests also run on MariaDB. Suite: 1,763 tests, 3 skipped as before.
+
 ### A deleted document's lines outlived it — Soran, 2026-09-29
 
 *"delete purchase and delete that items are creates ASM and now i deleted ASM but not delete permanetly"*, with the shop showing this on PUR-00040:

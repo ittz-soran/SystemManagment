@@ -36,6 +36,21 @@ class User extends Authenticatable
     public const COST_HIDDEN = 'hidden';
 
     /**
+     * Not worth a line in the activity log — PROJECT_DOC Section 8, "Audit",
+     * 2026-12-18. Of Soran's 613 "Updated User" entries, 567 were these: his
+     * own preference switches (dollars or dinars 211, language 143, theme 66),
+     * opening the notification bell (87) and the remember-me token turning
+     * over (60). A user's own preferences, the bell's place and the token.
+     *
+     * A save that changes one of these AND something real is still logged.
+     */
+    public const QUIET = [
+        'display_currency', 'language', 'theme', 'items_per_page', 'date_language',
+        'clock_24_hour', 'adhkar_every', 'adhkar_off', 'notify_tiers',
+        'notifications_seen_id', 'remember_token',
+    ];
+
+    /**
      * Section 4: the default set seeded onto a new `user` account. The admin then
      * adds or removes individual permissions freely.
      *

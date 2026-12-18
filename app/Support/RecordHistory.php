@@ -183,7 +183,7 @@ final class RecordHistory
                     continue;
                 }
 
-                if (in_array($field, self::SECRET, true)) {
+                if (in_array($field, self::SECRET, true) || in_array($field, $model->getHidden(), true)) {
                     $changes[] = [
                         'label' => __(self::LABELS[$field] ?? Str::headline($field)),
                         'from' => '•••',
