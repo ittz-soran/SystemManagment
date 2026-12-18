@@ -34,6 +34,33 @@ trait CreditedByReturns
     abstract protected function returnReferenceType(): string;
 
     /**
+     * What a list page worked out for this document, all rows at once —
+     * App\Support\DocumentDues, Section 8b, 2026-12-18. Null until it does,
+     * and then this document reads its figures from here instead of asking.
+     *
+     * @var array{paid: int, credited: int}|null
+     */
+    private ?array $rememberedDues = null;
+
+    /** Set by DocumentDues::load(); for reading a list only, never before a write. */
+    public function rememberDues(int $paid, int $credited): void
+    {
+        $this->rememberedDues = ['paid' => $paid, 'credited' => $credited];
+    }
+
+    /** What DocumentDues worked out as paid, or null when nothing was. */
+    protected function rememberedPaid(): ?int
+    {
+        return $this->rememberedDues['paid'] ?? null;
+    }
+
+    /** The ledger's word for this document's returns, for DocumentDues. */
+    public function returnsLedgerType(): string
+    {
+        return $this->returnReferenceType();
+    }
+
+    /**
      * What returns against this document took off what is owed on it.
      *
      * Negated because the ledger stores a credit as a negative movement — this
@@ -41,6 +68,10 @@ trait CreditedByReturns
      */
     public function creditedByReturns(): int
     {
+        if ($this->rememberedDues !== null) {
+            return $this->rememberedDues['credited'];
+        }
+
         /*
          * A subquery rather than a pluck: this is called once per row on a list
          * of twenty-five documents, and two round trips each is fifty queries

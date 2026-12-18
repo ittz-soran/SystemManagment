@@ -1487,6 +1487,35 @@ The FIFO query runs on every sale line, so it must be indexed:
 | `products` | unique `(sku)` · unique `(barcode)` · `(category_id)` |
 | `activity_logs` | `(user_id, created_at)` · `(module, record_id)` |
 
+### What a list of documents still owes — in bulk, 2026-12-18
+
+Found by the review before selling (Soran, 2026-12-15: *"I want start selling this system, can check full system"*), fixed first at his word, 2026-12-18: *"lets start fix 5 problem first 1"*.
+
+**The problem.** `amountDue()` is three queries: money in, money out, and what returns took off. Every list asked it once per document, and two asked it of *every document the shop ever wrote*: Sales history and Purchase history, to count the ones still owing for the strip at the top. Measured on a test shop with six months of trading (3,859 sales):
+
+| Page | Queries | Time |
+|---|---|---|
+| Printed sales report, six months | 27,021 | 7.2 s |
+| Sales history, any page | 11,752 | 1.7 s |
+| Customer debts report | 11,602 | 1.7 s |
+
+Soran's own shop, 154 sales in, was already at 631 for Sales history. It grows with every sale ever made, so on shared hosting a busy shop's lists would time out within a year or two.
+
+**The rule now.** A page that shows what several documents owe works it out for all of them at once: one grouped query for the payments, one for what returns took off, whatever the number of documents. `App\Support\DocumentDues` does it, and loads the answers onto the documents, so `amountDue()`, `amountPaid()` and `creditedByReturns()` read them without asking again. Pages that show one document, and everything that writes, still ask the database directly.
+
+⚠️ **This is a second way of working out the most delicate figure in the system**, which `AgedDebtService` refused to write for exactly that reason (see its comment: the return credit is the *applied* figure, not the return's total, and that was a bug once). So it is held to the first: `DocumentDuesTest` builds every case that has ever been wrong — part payments, change handed back, a return credited to the balance, a return paid out in cash, deleted payments and returns, dollar purchases with a rate difference — and asserts the bulk figure equals the document's own, one by one. If the two ever disagree, that test says which document and which term.
+
+**Built 2026-12-18**:
+- `DocumentDues::load()` puts the figures on a list's documents. `DocumentDues::dueFor()` answers "how many are still owing" for a whole filtered list without loading it. The documents keep them in `CreditedByReturns`.
+- Used by Sales history, Purchase history, both debt reports, the printed sales and purchases reports, and the customer and supplier pages with their *Receive a payment* forms. `AgedDebtService` no longer eager-loads payments and returns, which never helped: `amountDue()` queries rather than reading them.
+- After, on the six-month test shop:
+  - Sales history: 29 queries, 0.2 s.
+  - Customer debts report: 25 queries, 0.14 s.
+  - Printed sales report: 10 queries. Its remaining 3 s is drawing 3,859 invoices with their lines.
+- **Every page is byte-for-byte what it was**: 17 pages on the test shop and 19 on Soran's real backup (on MariaDB) were saved before the change and compared after.
+- `DocumentDuesTest`, 3 tests. Eleven guards were sabotaged and all were caught. The first try at the "return total instead of the applied credit" sabotage changed nothing, because it added a ledger type that never occurs; rewritten as the real mistake, it was caught on the invoice paid back in cash.
+- Run on MariaDB as well. Suite: 1,756 tests, 3 skipped as before.
+
 ### Backups
 Financial records are the shop's only proof of who owes what.
 - **Nightly `mysqldump`** on a cron schedule, kept **off the machine running the app** — a dead disk should not take both.

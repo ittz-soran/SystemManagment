@@ -9,6 +9,7 @@ use App\Models\Purchase;
 use App\Models\Sale;
 use App\Models\Supplier;
 use App\Models\User;
+use App\Support\DocumentDues;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Collection;
@@ -47,7 +48,12 @@ class ReceiptService
      */
     public function open(Customer|Supplier $party): Collection
     {
-        return $this->documents($party)->get()
+        $documents = $this->documents($party)->get();
+
+        // What each owes, asked for all of them at once — Section 8b.
+        DocumentDues::load($documents);
+
+        return $documents
             ->map(fn (Sale|Purchase $document) => $this->line($document))
             ->filter(fn (object $line) => $line->due > 0)
             ->values();
