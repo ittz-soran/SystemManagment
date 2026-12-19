@@ -3459,6 +3459,48 @@ Three now, all in the same family, all found the hard way. None throws where the
 
 A separate minimal Blade layout: no sidebar, no buttons, black on white, logo and shop info from Settings. Use `@media print` and test in a real browser — screen-perfect tables often break across printed pages. Keep the customer's copy to one page where possible.
 
+### A sale's receipt on an 80mm roll — Soran, 2026-12-19
+
+The pre-sale review found that a sale printed only on A4 (and on A5 for a government customer), while most shops here print on a thermal roll. Repair tickets already printed on one (`layouts.roll`, 2026-09-21). Asked how a sale should choose, Soran:
+
+> *"لە ڕێکخستن دیاری بکرێت کامیان بەردەوام بیکات و لە فرۆشتنیش بتوانیت تەنها بۆ ئەو فرۆشتنە بیگۆڕیت"*
+>
+> — Settings says which one it always prints on, and on a sale you can change it for that sale only.
+
+Asked whether a saved sale should open its receipt for printing straight away: *"لە ڕێکخستنەکان دیاری بکریت"* — Settings decides.
+
+1. **Settings → Receipt paper**: *80mm roll* or *A4*. It is stored as `sale_receipt_paper` (`roll` / `a4`), and **A4 when it was never set**, so a shop that does nothing prints exactly what it printed before.
+2. **Settings → Print the receipt as soon as a sale is saved**: `print_after_sale`, **off when it was never set**.
+3. **One sale, the other paper.**
+   - On the sale's page, Print prints on the shop's paper, and beside it is the other one.
+   - On the new-sale screen, while printing on save is on, a choice beside Save says which paper this sale's receipt goes on, starting at the shop's.
+   - Neither changes the setting, and nothing is stored on the sale: a reprint starts at the shop's paper again.
+4. **A government customer keeps the A5 legal invoice** (Section 9, 2026-10-20) whatever the setting says. The A4 and roll prints stay a click away, by `?paper=`.
+5. **Printing on save without a hidden frame.** Every page refuses to be framed (`frame-ancestors 'none'`, `X-Frame-Options: DENY`), and that stays. A saved sale goes to its receipt with `?autoprint=1`. The receipt opens the print window itself, and when printing ends it goes back to the sale's page. The address it returns to is worked out on the server from the sale, never read from the query.
+6. **What is on the roll** is the A4 invoice's content in a column 72mm wide:
+   - the shop's name, phone and address;
+   - the invoice number as a barcode, so a scanner finds the sale again for a return;
+   - the date, the customer, and the lines;
+   - the total, what was paid and what is left;
+   - the amount in words, who served, and the invoice footer.
+   One currency, as on the A4 (Soran, 2026-09-19).
+
+**Built 2026-12-19**:
+- `App\Support\ReceiptPaper` holds the rules: the shop's paper, the other paper, and whether a sale prints on save.
+- **Printing**:
+  - `PrintController::sale` picks the paper (`?paper=`, then the government A5, then the shop's).
+  - `print/sale-roll` is the receipt, on `layouts.roll`.
+  - `print/partials/autoprint` is the print-on-save script, in every layout a sale prints with.
+- **Settings**: the paper and the switch are on Settings. The sale page has Print and *Print on* the other paper. The new-sale screen offers the other paper beside Save, while printing on save is on.
+- **Line amounts**: they sit on the receipt's outer edge in both directions. In Kurdish they sat one column in at first; measured in the browser, they are 15px from the edge, as the total is.
+- `SaleReceiptPaperTest`, 13 tests. 15 guards were sabotaged and all were caught. At first the A4 and A5 printing themselves on save were not, until the tests read those pages too.
+- **Driven in Chromium, in Kurdish and English**:
+  - the roll is 302px wide, 80mm, with no overflow;
+  - a real print window in headless Chromium comes back to the sale;
+  - a sale saved from the new-sale screen goes to its receipt, prints, and lands on its page with "Sale saved".
+  No console errors.
+- Suite: 1,811 tests, 3 skipped as before. The asset build is unchanged.
+
 ### Empty states and copy
 
 An empty table is an instruction, not a blank space: *"No sales yet. Create your first sale."* with the button right there.

@@ -8,9 +8,23 @@
 
 @section('actions')
 
-    <a href="{{ route('sales.print', $sale) }}" class="btn btn-outline-secondary" target="_blank">
-        <i class="bi bi-printer me-1"></i>{{ __('Print') }}
-    </a>
+    {{-- Section 9b, Soran, 2026-12-19: on the shop's paper, and the other one
+         beside it for this sale only. Nothing is stored on the sale. --}}
+    <div class="btn-group">
+        <a href="{{ route('sales.print', $sale) }}" class="btn btn-outline-secondary" target="_blank" id="print-sale">
+            <i class="bi bi-printer me-1"></i>{{ __('Print') }}
+        </a>
+        <button type="button" class="btn btn-outline-secondary dropdown-toggle dropdown-toggle-split"
+                data-bs-toggle="dropdown" aria-expanded="false" aria-label="{{ __('Print on other paper') }}"></button>
+        <ul class="dropdown-menu dropdown-menu-end">
+            <li>
+                <a class="dropdown-item" target="_blank" id="print-sale-other"
+                   href="{{ route('sales.print', ['sale' => $sale, 'paper' => App\Support\ReceiptPaper::other()]) }}">
+                    {{ __('Print on :paper', ['paper' => App\Support\ReceiptPaper::name(App\Support\ReceiptPaper::other())]) }}
+                </a>
+            </li>
+        </ul>
+    </div>
 
     @can('payments.create')
         <a href="{{ route('payments.create', ['payable_type' => 'sale', 'payable_id' => $sale->id]) }}"

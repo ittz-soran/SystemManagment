@@ -91,5 +91,6 @@
         </footer>
     @endif
 </div>
+@include('print.partials.autoprint')
 </body>
 </html>

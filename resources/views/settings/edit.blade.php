@@ -87,6 +87,27 @@
                                       placeholder="{{ __('Return policy, thank-you line…') }}">{{ old('invoice_footer', setting('invoice_footer')) }}</textarea>
                         </div>
 
+                        {{-- Section 9b, Soran, 2026-12-19: the paper a sale's receipt
+                             prints on, and whether it prints as soon as a sale is
+                             saved. A sale can still print on the other paper. --}}
+                        <div class="mt-3">
+                            <label for="sale_receipt_paper" class="form-label">{{ __('Receipt paper') }}</label>
+                            @php
+                                $paper = old('sale_receipt_paper', App\Support\ReceiptPaper::shops());
+                            @endphp
+                            <select id="sale_receipt_paper" name="sale_receipt_paper" class="form-select">
+                                @foreach(App\Support\ReceiptPaper::ALL as $option)
+                                    <option value="{{ $option }}" @selected($paper === $option)>{{ App\Support\ReceiptPaper::name($option) }}</option>
+                                @endforeach
+                            </select>
+                            <div class="form-text">{{ __('What a sale\'s receipt prints on. One sale can still print on the other paper, from its own page. A government customer\'s invoice stays A5.') }}</div>
+                            <div class="form-check mt-2">
+                                <input class="form-check-input" type="checkbox" id="print_after_sale" name="print_after_sale" value="1"
+                                       @checked(old('print_after_sale', App\Support\ReceiptPaper::printsOnSave()))>
+                                <label class="form-check-label" for="print_after_sale">{{ __('Print the receipt as soon as a sale is saved') }}</label>
+                            </div>
+                        </div>
+
                         {{-- Section 9: the banner of the A5 government invoice. --}}
                         <div class="mt-3">
                             <label for="invoice_tagline" class="form-label">{{ __('Invoice tagline') }}</label>

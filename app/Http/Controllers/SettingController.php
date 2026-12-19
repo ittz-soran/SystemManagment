@@ -11,6 +11,7 @@ use App\Services\LabelPrinter;
 use App\Services\LabelService;
 use App\Services\SystemResetService;
 use App\Support\Adhkar;
+use App\Support\ReceiptPaper;
 use App\Support\Units;
 use Database\Seeders\SettingSeeder;
 use Illuminate\Http\RedirectResponse;
@@ -210,6 +211,10 @@ class SettingController extends Controller
             // PROJECT_DOC Section 9, the sale/purchase screen — when the add
             // box opens: every product, only one picked from the list, never.
             'cart_add_box' => ['sometimes', 'required', Rule::in(['always', 'picked', 'never'])],
+            // Section 9b, Soran, 2026-12-19: the paper a sale's receipt prints
+            // on. `sometimes`, as above: a form that does not carry it leaves
+            // the shop's choice alone.
+            'sale_receipt_paper' => ['sometimes', 'required', Rule::in(ReceiptPaper::ALL)],
             'sku_prefix' => ['required', 'string', 'max:8'],
             'date_format' => ['required', 'string', 'max:32'],
 
@@ -285,6 +290,10 @@ class SettingController extends Controller
 
             // A checkbox posts nothing when it is unticked, so absence has to
             // be written as off — otherwise a field could never be turned off.
+            // Section 9b, 2026-12-19: print the receipt the moment a sale is
+            // saved. A checkbox, so the same rule: absence is off.
+            Setting::put('print_after_sale', $request->boolean('print_after_sale') ? '1' : '0');
+
             foreach (LabelService::FIELDS as $field) {
                 // '0', never null: setting() treats null and '' as "no value
                 // set" and hands back the default, so a null would read as ON
