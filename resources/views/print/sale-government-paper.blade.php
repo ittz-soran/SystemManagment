@@ -54,5 +54,6 @@
     <img src="{{ $paper }}" alt="" class="inv-paper">
     @include('print.partials.invoice-layers', ['layout' => App\Support\InvoiceLayout::current(), 'fill' => $fill, 'designer' => false])
 </div>
+@include('print.partials.autoprint')
 </body>
 </html>

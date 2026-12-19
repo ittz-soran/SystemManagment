@@ -18,6 +18,7 @@ use App\Services\SaleService;
 use App\Support\DocumentDues;
 use App\Support\DocumentProfit;
 use App\Support\Money;
+use App\Support\ReceiptPaper;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
@@ -299,6 +300,8 @@ class SaleController extends Controller
             'sale_date' => ['required', 'date'],
             'amount_paid' => ['nullable', 'integer', 'min:0'],
             'payment_method' => ['required', 'in:cash,bank,transfer'],
+            // Section 9b, 2026-12-19: this sale's receipt on the other paper.
+            'receipt_paper' => ['nullable', Rule::in(ReceiptPaper::ALL)],
             'lines' => ['required', 'array', 'min:1'],
             'lines.*.product_id' => ['required', 'exists:products,id'],
             'lines.*.quantity' => ['required', 'integer', 'min:1'],
@@ -363,6 +366,22 @@ class SaleController extends Controller
         // and then walked away from must still be waiting tomorrow.
         if (! empty($data['held_cart_id'])) {
             HeldCart::whereKey($data['held_cart_id'])->delete();
+        }
+
+        /*
+         * Printing the moment it is saved — Section 9b, Soran, 2026-12-19:
+         * Settings decides. Straight to the receipt, which prints itself and
+         * then goes back to the sale; the paper is the one chosen beside Save,
+         * or the shop's when none was.
+         */
+        if (ReceiptPaper::printsOnSave()) {
+            return redirect()
+                ->route('sales.print', array_filter([
+                    'sale' => $sale,
+                    'paper' => $data['receipt_paper'] ?? null,
+                    'autoprint' => 1,
+                ]))
+                ->with('success', __('Sale saved'));
         }
 
         return redirect()

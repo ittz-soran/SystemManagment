@@ -68,6 +68,10 @@ class SettingSeeder extends Seeder
         'low_stock_threshold' => '5',
         // Soran, 2026-11-02: the add box opens for every product, scans too.
         'cart_add_box' => 'always',
+        // Section 9b, Soran, 2026-12-19: a sale's receipt paper, and whether it
+        // prints the moment a sale is saved. As before either existed.
+        'sale_receipt_paper' => 'a4',
+        'print_after_sale' => '0',
         'sku_prefix' => 'SS',
         'date_format' => 'Y-m-d',
 

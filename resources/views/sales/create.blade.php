@@ -277,6 +277,22 @@
                     because F2 already saves from anywhere on this page and the
                     hint under the scanner says so.
                 --}}
+                {{-- Section 9b, Soran, 2026-12-19: while the shop prints on
+                     save, this sale's receipt can go on the other paper — this
+                     sale only. Blank is the shop's paper (and a government
+                     customer's A5). --}}
+                @if(! $editing && App\Support\ReceiptPaper::printsOnSave())
+                    <div class="mb-2">
+                        <label for="receipt_paper" class="form-label small text-secondary mb-1">{{ __('Receipt paper') }}</label>
+                        <select id="receipt_paper" name="receipt_paper" class="form-select form-select-sm">
+                            <option value="">{{ __('As usual — :paper', ['paper' => App\Support\ReceiptPaper::name(App\Support\ReceiptPaper::shops())]) }}</option>
+                            <option value="{{ App\Support\ReceiptPaper::other() }}" @selected(old('receipt_paper') === App\Support\ReceiptPaper::other())>
+                                {{ __('This sale only — :paper', ['paper' => App\Support\ReceiptPaper::name(App\Support\ReceiptPaper::other())]) }}
+                            </option>
+                        </select>
+                    </div>
+                @endif
+
                 <div class="d-grid gap-2">
                     <button type="submit" class="btn btn-primary btn-lg" id="save-sale" disabled
                             data-role="save" data-submitting-text="{{ __('Saving…') }}">

@@ -2799,5 +2799,14 @@
     ":document is overpaid by only :over.": "تەنها :over زیاتر دراوە لەسەر :document.",
     "Money back from the supplier goes through a purchase return — :document is not overpaid.": "پارە گەڕانەوە لە دابینکەرەوە لە ڕێگەی گەڕاندنەوەی کڕینەوە دەبێت — :document زیاتری بۆ نەدراوە.",
     ":document is overpaid by :over. Money the supplier handed back is written here.": ":over زیاتر دراوە لەسەر :document. ئەو پارەیەی دابینکەر گەڕاندوویەتیەوە لێرە تۆمار دەکرێت.",
-    "A payment is recorded from its document. Open the sale or purchase and press Record payment.": "پارەدان لە پسووڵەکەی خۆیەوە تۆمار دەکرێت. فرۆشتنەکە یان کڕینەکە بکەرەوە و «تۆمارکردنی پارەدان» دابگرە."
+    "A payment is recorded from its document. Open the sale or purchase and press Record payment.": "پارەدان لە پسووڵەکەی خۆیەوە تۆمار دەکرێت. فرۆشتنەکە یان کڕینەکە بکەرەوە و «تۆمارکردنی پارەدان» دابگرە.",
+    "80mm roll": "ڕۆڵی ٨٠ ملم",
+    "A4": "A4",
+    "As usual — :paper": "وەک هەمیشە — :paper",
+    "Print on :paper": "چاپکردن لەسەر :paper",
+    "Print on other paper": "چاپکردن لەسەر کاغەزی تر",
+    "Print the receipt as soon as a sale is saved": "پسووڵەکە چاپ بکە هەر کە فرۆشتنێک پاشەکەوت کرا",
+    "Receipt paper": "کاغەزی پسووڵە",
+    "This sale only — :paper": "تەنها ئەم فرۆشتنە — :paper",
+    "What a sale's receipt prints on. One sale can still print on the other paper, from its own page. A government customer's invoice stays A5.": "پسووڵەی فرۆشتن لەسەر چی چاپ دەکرێت. هەر فرۆشتنێک دەتوانێت لە پەڕەی خۆیەوە لەسەر کاغەزەکەی تر چاپ بکرێت. پسووڵەی کڕیاری حکومی هەر A5 دەمێنێتەوە."
 }

@@ -92,5 +92,6 @@
     @yield('content')
 </div>
 
+@include('print.partials.autoprint')
 </body>
 </html>
